@@ -25,6 +25,8 @@ app/android/build/
 app/assets/companion/whale-girl.zip
 .harness-tmp*/
 .claude/
+# IDE project settings (local to each checkout)
+.idea/
 # bridge PDF extraction dependency; install from the committed npm lock
 runtime/bridge/dsh-go-bridge/node_modules/
 # the media plugin carries its own JS package
