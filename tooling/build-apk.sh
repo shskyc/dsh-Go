@@ -171,7 +171,9 @@ fi
 
 # Check every selected flavor before starting any build or writing build config.
 # Debug/profile may intentionally exercise UI without a bundled runtime.
-if [[ $mode == release ]]; then
+# 纯远程控制构建 (DSH_REMOTE_ONLY=1, app/lib/state/build_profile.dart) ships no
+# on-device runtime at all, so there is nothing to check or build for it.
+if [[ $mode == release && "${DSH_REMOTE_ONLY:-0}" != 1 ]]; then
   python3 -I "$ROOT/tooling/check_runtime_bundle.py" "${flavors[@]}"
 fi
 
@@ -217,10 +219,12 @@ fi
 
 # libtawcroot.so for the tawcroot launch method (the default where available), from the pinned tawc commit.
 # Release builds must carry it; other builds go on without it (the option shows unavailable).
-if ! python3 -I "$ROOT/runtime/tawcroot/build.py"; then
-  [[ $mode == release ]] && die "tawcroot: libtawcroot.so did not build"
-  rm -rf "$ROOT/runtime/out-tawcroot" # never package an older build's library
-  echo "build-apk: building without libtawcroot.so; the tawcroot launch option will be unavailable" >&2
+if [[ "${DSH_REMOTE_ONLY:-0}" != 1 ]]; then
+  if ! python3 -I "$ROOT/runtime/tawcroot/build.py"; then
+    [[ $mode == release ]] && die "tawcroot: libtawcroot.so did not build"
+    rm -rf "$ROOT/runtime/out-tawcroot" # never package an older build's library
+    echo "build-apk: building without libtawcroot.so; the tawcroot launch option will be unavailable" >&2
+  fi
 fi
 
 # aapt2 to read back what was built (optional).

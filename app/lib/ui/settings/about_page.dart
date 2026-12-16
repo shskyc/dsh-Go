@@ -10,6 +10,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../state/app_info.dart';
+import '../../state/build_profile.dart';
 import '../../state/easter_egg_state.dart';
 import '../../state/star_prompt.dart' show starLinkOpenerProvider;
 import '../../state/update_state.dart';
@@ -42,14 +43,17 @@ class AboutPage extends ConsumerWidget {
     return AppPage.list(
       title: l10n.hubAbout,
       children: [
-        const StargazerPlaqueCard(),
+        // 纯远程控制版本没有 3D 小屋（鲸屿），也就没有这张卡
+        // (state/build_profile.dart).
+        if (!kNoCompanionSide) const StargazerPlaqueCard(),
         SettingsSection(
           children: [
             SettingsTile(
               spot: Spots.version,
               value: Text(version, style: AppType.tabular(theme.textTheme.bodyMedium!)),
             ),
-            const AppUpdateTiles(),
+            // 纯远程控制版本没有自动更新 (state/build_profile.dart).
+            if (!kNoAutoUpdate) const AppUpdateTiles(),
             SettingsTile(
               key: const ValueKey('settings-star'),
               spot: Spots.star,

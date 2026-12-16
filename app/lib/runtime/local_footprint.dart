@@ -4,6 +4,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../diagnostics/diagnostics_channel.dart';
+import '../state/build_profile.dart';
 import 'runtime_bridge.dart';
 
 extension RuntimeMissing on RuntimeStatus {
@@ -11,7 +12,11 @@ extension RuntimeMissing on RuntimeStatus {
   /// uninstalled. Every real report names the bundled runtime; a status
   /// without one is no report at all (no native side: tests, other
   /// platforms) and counts as unknown, not missing.
-  bool get runtimeMissing => phase == RuntimePhase.notInstalled && bundledVersion != null;
+  ///
+  /// A build without a local engine at all (kRemoteOnly) is always "missing":
+  /// every 本机 entry then leads to the remote host list instead of an install
+  /// this build cannot do.
+  bool get runtimeMissing => kRemoteOnly || (phase == RuntimePhase.notInstalled && bundledVersion != null);
 }
 
 /// The phone's memory and free storage, and the bundled runtime's unpacked

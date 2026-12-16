@@ -305,6 +305,8 @@
   },
   "remoteComingSoon": "Coming soon",
   "remoteSelfHostedEmailSignIn": "Self-hosted server · Email sign-in",
+  "remoteScanLogin": "Scan to sign in",
+  "remoteScanLoginHint": "Scan the App sign-in QR code shown by the Remote plugin on your computer — it carries the server, email and password",
   "remoteBrowserSignInPending": "Finish signing in in your browser…",
   "remoteCopySignInLink": "Copy sign-in link",
   "remoteSshAddressRequired": "Enter a host address (IP or domain)",
@@ -477,5 +479,38 @@
   "remoteCompactHistory": "Compact history",
   "remoteErrHistoryModeChanged": "This host no longer supports compact history. Switch hosts and back, or restart the app to reload.",
   "remoteCompactHistoryHint": "Trims tool details in older messages while keeping live replies and approvals intact.\n\nApplies after switching hosts or restarting the app; older hosts still send full history.",
-  "searchKwRemoteCompactHistory": "compact slim lite history tools transfer bandwidth remote"
+  "searchKwRemoteCompactHistory": "compact slim lite history tools transfer bandwidth remote",
+  "remoteTunnels": "Tunnels",
+  "remoteTunnelsEmpty": "After you sign in by scanning the QR code, the access tunnels offered by your computer appear here with their health.",
+  "remoteTunnelsCurrentConnection": "Current connection: {path}",
+  "remoteTunnelLan": "LAN",
+  "remoteTunnelCloud": "Cloud server",
+  "remoteTunnelZeronews": "ZeroNews",
+  "remoteTunnelNatapp": "natapp",
+  "remoteTunnelOnline": "Online",
+  "remoteTunnelOffline": "Unavailable",
+  "remoteTunnelChecking": "Checking…",
+  "remoteTunnelCurrent": "Current",
+  "remoteTunnelDetailsTitle": "Tunnel details",
+  "remoteTunnelDetailsKind": "Type",
+  "remoteTunnelDetailsStatus": "Status",
+  "remoteTunnelDetailsLatency": "Latency",
+  "remoteTunnelDetailsCurrent": "Current connection",
+  "remoteTunnelDetailsInUse": "In use",
+  "remoteTunnelDetailsNotInUse": "Not in use",
+  "remoteTunnelDetailsLink": "Link",
+  "remoteTunnelDetailsNote": "Note",
+  "remoteTunnelDetailsNoteBody": "This is a DSH Web entry on the computer; the native remote connection picks its own route and does not use this link.",
+  "remoteHostDeleteAction": "Delete host",
+  "remoteHostDeleteTitle": "Delete host “{name}”?",
+  "@remoteHostDeleteTitle": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "remoteHostDeleteBody": "This removes the host from your account and revokes its device credential. DSH and your chats on the computer are not affected.",
+  "remoteHostDeleted": "Host deleted",
+  "remoteHostHiddenOnly": "Hidden on this phone (could not revoke on the server)"
 }

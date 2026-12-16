@@ -88,6 +88,11 @@ val runtimeOut = rootProject.file("../../runtime/out")
 // libtawcroot.so for the opt-in tawcroot launch method (runtime/tawcroot/build.py; missing = unavailable).
 val tawcrootOut = rootProject.file("../../runtime/out-tawcroot")
 
+// 纯远程控制构建 (app/lib/state/build_profile.dart, kRemoteOnly): 手机上不装
+// 本机运行环境，APK 里也就不带 rootfs/PRoot/libtawcroot。tooling/build-apk.sh
+// 用 DSH_REMOTE_ONLY=1 打开它。
+val remoteOnly = System.getenv("DSH_REMOTE_ONLY") == "1"
+
 // versionCode is the build minute, same encoding as tooling/build_number.py:
 // (year - 2026) * 10^8 + MMDDhhmm at UTC+8. tooling/build-apk.sh passes it as
 // --build-number; this covers builds that skip the script (flutter run, the
@@ -147,15 +152,19 @@ android {
 
     sourceSets {
         getByName("main") {
-            jniLibs.srcDir(File(tawcrootOut, "jniLibs"))
+            if (!remoteOnly) jniLibs.srcDir(File(tawcrootOut, "jniLibs"))
         }
         getByName("arm64") {
-            assets.srcDir(File(runtimeOut, "arm64-v8a/assets"))
-            jniLibs.srcDir(File(runtimeOut, "arm64-v8a/jniLibs"))
+            if (!remoteOnly) {
+                assets.srcDir(File(runtimeOut, "arm64-v8a/assets"))
+                jniLibs.srcDir(File(runtimeOut, "arm64-v8a/jniLibs"))
+            }
         }
         getByName("x64") {
-            assets.srcDir(File(runtimeOut, "x86_64/assets"))
-            jniLibs.srcDir(File(runtimeOut, "x86_64/jniLibs"))
+            if (!remoteOnly) {
+                assets.srcDir(File(runtimeOut, "x86_64/assets"))
+                jniLibs.srcDir(File(runtimeOut, "x86_64/jniLibs"))
+            }
         }
     }
 

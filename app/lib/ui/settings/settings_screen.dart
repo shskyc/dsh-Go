@@ -8,43 +8,29 @@ import '../../runtime/local_footprint.dart';
 import '../../runtime/runtime_state.dart';
 import '../../state/account_state.dart';
 import '../../state/android_features.dart';
-import '../../state/ask_ai.dart' show askAiAvailableProvider;
 import '../../state/balance_state.dart';
+import '../../state/build_profile.dart';
 import '../../state/connection_state.dart';
-import '../../state/easter_egg_state.dart';
-import '../../state/engine_settings_state.dart';
 import '../../state/features_state.dart';
 import '../../state/hosts_state.dart';
-import '../../state/phone_state.dart';
-import '../../state/plugins_state.dart';
 import '../../state/sessions_state.dart';
 import '../../state/settings_state.dart';
 import '../../state/slim_mode_state.dart';
-import '../../state/system_actions_state.dart';
 import '../../state/ui_mode_state.dart';
-import '../../state/update_state.dart';
 import '../account/account_page.dart';
 import '../account/account_widgets.dart';
 import '../chat/balance_widgets.dart' show formatMoney;
-import '../common/ask_ai.dart';
 import '../common/overview_card.dart';
 import '../common/search_capsule.dart';
 import '../common/status_chip.dart';
 import '../engine/engine_screen.dart';
 import '../engine/engine_status.dart';
 import '../engine_settings/engine_settings_hub.dart';
-import '../engine_settings/web_search_page.dart';
-import 'media_settings_page.dart';
-import 'stargazer_plaque.dart' show StargazerHubPill, WhaleIslandSettingsBanner;
-import '../features/feature_catalog.dart' show communityPage;
+import 'stargazer_plaque.dart' show WhaleIslandSettingsBanner;
 import '../features/feature_format.dart' show permissionName;
 import '../features/permission_page.dart';
 import '../onboarding/api_key_page.dart' show maskApiKey;
 import '../pets/pet_settings_page.dart';
-import '../phone/phone_control_screen.dart';
-import '../phone/system_actions_page.dart';
-import '../plugins/plugins_screen.dart';
-import '../plugins/seats/plugin_settings_tiles.dart';
 import '../plugins/seats/seat_probe.dart';
 import '../providers/providers_page.dart';
 import '../remote/host_status.dart';
@@ -53,14 +39,10 @@ import '../shell/brand_mark.dart';
 import '../shell/page_frame.dart';
 import '../theme/app_icons.dart';
 import '../theme/theme.dart';
-import '../update/update_tiles.dart' show UpdateBadge;
-import 'about_page.dart';
 import 'appearance/appearance_page.dart';
 import 'background_guide_page.dart';
-import 'diagnostics_page.dart';
 import 'interface_page.dart';
 import 'language_tile.dart';
-import 'linux_environment_page.dart';
 import 'notification_settings.dart';
 import 'performance_page.dart';
 import 'personalization_page.dart';
@@ -100,7 +82,6 @@ class SettingsScreen extends ConsumerWidget {
     final colors = DshColors.of(context);
     final notifier = ref.read(settingsProvider.notifier);
     final android = ref.watch(androidSystemFeaturesProvider);
-    final ios = ref.watch(operatingSystemProvider) == 'ios';
     final uiMode = ref.watch(uiModeProvider.select((s) => s.mode));
     final slim = ref.watch(slimModeProvider);
     final host = ref.watch(activeHostProvider);
@@ -112,29 +93,11 @@ class SettingsScreen extends ConsumerWidget {
     final prefs = canEditReplyPrefs(ref)
         ? (replyPrefsSummary(ref) == null ? l10n.commonNotSet : l10n.hubValueSet)
         : null;
-    // 能力.
-    final phone = android || ios ? ref.watch(phoneProvider) : null;
-    final phoneValue = phone == null || !phone.loaded || !phone.status.ready
-        ? null
-        : !phone.status.enabled
-        ? l10n.hubValueOff
-        : (ios ? phone.status.bridgeListening : phone.status.a11y.ok)
-        ? l10n.pluginsTurnedOn
-        : l10n.hubValueOneStep;
-    final plugins = ref.watch(installedPluginsProvider.select((s) => s.value?.length));
-    // Read only once the host's settings are at hand: the hub asks for nothing.
-    final search = ref.exists(engineSettingsProvider) ? ref.watch(engineSettingsProvider).value : null;
-    final newApi = search == null
-        ? null
-        : search.valueOf(const FieldRef(WebSearchSettingsPage.webNs, ['searchProvider'])) == 'deepseek-search-api';
     // 通用. HarmonyOS has no battery exemption to report.
     final exempt = android ? ref.watch(batteryExemptProvider).value : null;
     // 主机.
     final ssh = ref.watch(hostsProvider.select((s) => s.ssh.length));
     final hostName = host.isLocal ? l10n.commonThisPhone : ref.watch(hostNameProvider(host)) ?? l10n.commonRemoteHost;
-    // 帮助与关于.
-    final update = ref.watch(appUpdateProvider);
-    final newVersion = update.hasUpdate && !update.isSkipped;
 
     final page = AppPage.list(
       title: l10n.commonSettings,
@@ -172,57 +135,6 @@ class SettingsScreen extends ConsumerWidget {
               value: text(prefs),
               onTap: () => _push(context, const PersonalizationPage()),
             ),
-          ],
-        ),
-        SettingsSection(
-          title: l10n.hubGroupCapabilities,
-          children: [
-            if (android || ios)
-              SettingsTile(
-                icon: AppIcons.phoneControl,
-                tint: SettingsHues.abilities,
-                spot: SettingsIndex.entry(SettingsPageId.phone),
-                value: text(phoneValue, color: phoneValue == l10n.hubValueOneStep ? colors.warning : null),
-                onTap: () => _push(context, const PhoneControlScreen()),
-              )
-            else
-              SettingsTile(
-                icon: AppIcons.phoneControl,
-                tint: SettingsHues.abilities,
-                spot: SettingsIndex.entry(SettingsPageId.systemActions),
-                value: text(
-                  ref.watch(systemActionsProvider.select((s) => s.enabled)) ? l10n.pluginsTurnedOn : l10n.hubValueOff,
-                ),
-                onTap: () => _push(context, const SystemActionsPage()),
-              ),
-            SettingsTile(
-              icon: AppIcons.webSearch,
-              tint: SettingsHues.abilities,
-              spot: SettingsIndex.entry(SettingsPageId.webSearch),
-              value: text(newApi == null ? null : (newApi ? l10n.engineSearchNewApiBadge : l10n.commonDefault)),
-              onTap: () => _push(context, const WebSearchSettingsPage()),
-            ),
-            SettingsTile(
-              icon: AppIcons.generateMedia,
-              tint: SettingsHues.abilities,
-              spot: SettingsIndex.entry(SettingsPageId.media),
-              onTap: () => _push(context, const MediaSettingsPage()),
-            ),
-            if (ref.watch(operatingSystemProvider) == 'ohos') const LinuxEnvironmentTile(tint: SettingsHues.abilities),
-            SettingsTile(
-              icon: AppIcons.plugin,
-              tint: SettingsHues.abilities,
-              spot: SettingsIndex.entry(SettingsPageId.plugins),
-              value: plugins == null || plugins == 0
-                  ? null
-                  : Text(
-                      l10n.hubValuePlugins(plugins),
-                      style: AppType.tabular(Theme.of(context).textTheme.bodyMedium!),
-                    ),
-              onTap: () => _push(context, const PluginsScreen()),
-            ),
-            // The plugins' own settings sections, when the host has any.
-            ...pluginSettingsTiles(ref, tint: SettingsHues.abilities),
           ],
         ),
         SettingsSection(
@@ -288,13 +200,15 @@ class SettingsScreen extends ConsumerWidget {
         SettingsSection(
           title: l10n.hubGroupHosts,
           children: [
-            SettingsTile(
-              icon: AppIcons.engine,
-              tint: SettingsHues.hosts,
-              spot: SettingsIndex.entry(SettingsPageId.engine),
-              value: StatusChip(tone: engine.tone, label: engine.label),
-              onTap: () => _push(context, const EngineScreen()),
-            ),
+            // 纯远程控制版本没有本机引擎，也就没有这一行 (state/build_profile.dart).
+            if (!kRemoteOnly)
+              SettingsTile(
+                icon: AppIcons.engine,
+                tint: SettingsHues.hosts,
+                spot: SettingsIndex.entry(SettingsPageId.engine),
+                value: StatusChip(tone: engine.tone, label: engine.label),
+                onTap: () => _push(context, const EngineScreen()),
+              ),
             SettingsTile(
               icon: AppIcons.remoteHosts,
               tint: SettingsHues.hosts,
@@ -308,44 +222,6 @@ class SettingsScreen extends ConsumerWidget {
               spot: SettingsIndex.entry(SettingsPageId.engineParams),
               value: Text(hostName),
               onTap: () => _push(context, const EngineSettingsHubPage()),
-            ),
-          ],
-        ),
-        SettingsSection(
-          title: l10n.hubGroupHelp,
-          children: [
-            if (ref.watch(askAiAvailableProvider))
-              SettingsTile(
-                key: const ValueKey('settings-ask-ai'),
-                icon: AppIcons.askAi,
-                tint: SettingsHues.help,
-                spot: Spots.askAi,
-                value: Text(l10n.askAiTooltip),
-                onTap: () => unawaited(askAi(context, AskAiTopic.overview)),
-              ),
-            if (slim.shows(SlimFeature.community))
-              SettingsTile(
-                icon: AppIcons.community,
-                tint: SettingsHues.help,
-                spot: Spots.community,
-                onTap: () => _push(context, communityPage()),
-              ),
-            SettingsTile(
-              icon: AppIcons.diagnostics,
-              tint: SettingsHues.help,
-              spot: SettingsIndex.entry(SettingsPageId.diagnostics),
-              onTap: () => _push(context, const DiagnosticsPage()),
-            ),
-            SettingsTile(
-              icon: AppIcons.info,
-              tint: SettingsHues.help,
-              spot: SettingsIndex.entry(SettingsPageId.about),
-              value: newVersion
-                  ? UpdateBadge(l10n.hubAboutNewVersion)
-                  : ref.watch(easterEggProvider.select((s) => s.isStargazer))
-                  ? StargazerHubPill(version: update.current.name)
-                  : Text(update.current.name, style: AppType.tabular(Theme.of(context).textTheme.bodyMedium!)),
-              onTap: () => _push(context, const AboutPage()),
             ),
           ],
         ),
@@ -491,11 +367,14 @@ class _SettingsOverviewState extends ConsumerState<SettingsOverview> {
             ? l10n.hubSettingsHostSemantics(title, hostLink)
             : l10n.hubSettingsAccountSemantics(title, subtitle),
         onTap: () => _push(hostLink != null ? const RemoteScreen() : const AccountPage()),
-        footer: OverviewFooter(
-          tone: engine.tone,
-          text: [l10n.hubSettingsEngine, engine.label, if (dsh != null) 'DSH $dsh'].join(' · '),
-        ),
-        onFooterTap: () => _push(const EngineScreen()),
+        // 纯远程控制版本：没有本机引擎可报告，脚注只说主机与 DSH 版本。
+        footer: kRemoteOnly
+            ? (dsh == null ? null : OverviewFooter(tone: engine.tone, text: 'DSH $dsh'))
+            : OverviewFooter(
+                tone: engine.tone,
+                text: [l10n.hubSettingsEngine, engine.label, if (dsh != null) 'DSH $dsh'].join(' · '),
+              ),
+        onFooterTap: kRemoteOnly ? null : () => _push(const EngineScreen()),
       ),
     );
   }

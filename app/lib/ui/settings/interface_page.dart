@@ -13,6 +13,7 @@ import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../state/android_features.dart';
 import '../../state/app_mode_state.dart';
+import '../../state/build_profile.dart';
 import '../../state/engine_settings_state.dart';
 import '../../state/quick_panel_state.dart';
 import '../../state/settings_state.dart';
@@ -177,12 +178,14 @@ class InterfacePage extends ConsumerWidget {
                     if (v) Feel.cue(Cue.on);
                   },
                 ),
-                SettingsSwitchTile(
-                  spot: Spots.feelLaunchSound,
-                  subtitle: l10n.feelLaunchSoundHint,
-                  value: feel.sounds && feel.launchSound,
-                  onChanged: feel.sounds ? (v) => unawaited(Feel.set(feel.copyWith(launchSound: v))) : null,
-                ),
+                // 纯远程控制版本的启动画面不发声 (state/build_profile.dart).
+                if (!kSilentLaunch)
+                  SettingsSwitchTile(
+                    spot: Spots.feelLaunchSound,
+                    subtitle: l10n.feelLaunchSoundHint,
+                    value: feel.sounds && feel.launchSound,
+                    onChanged: feel.sounds ? (v) => unawaited(Feel.set(feel.copyWith(launchSound: v))) : null,
+                  ),
               ],
             ],
           ),

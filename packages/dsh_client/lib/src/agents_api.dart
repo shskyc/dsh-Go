@@ -466,18 +466,38 @@ class TeamMessage {
   final int seq;
 
   static final _prefix = RegExp(r'^Team message from (.+?):\s*$');
+  /// 子代理 relay 消息的抬头：`Agent <name> sent a message: `，正文在下一段。
+  static final _relayPrefix = RegExp(r'^Agent (.+?) sent a message:\s*$');
 
   /// Reads a team message out of a recipient's `user/message`; null for
   /// anything else.
-  static TeamMessage? fromEvent(String recipientId, SessionLogEvent event) {
-    if (event is! UserMessageEvent) return null;
-    final message = event.message;
+  static TeamMessage? fromEvent(String recipientId, SessionLogEvent event) =>
+      event is UserMessageEvent ? fromMessage(recipientId, event.message, time: event.time, seq: event.seq) : null;
+
+  /// 从一条消息（日志里的 user/message，或还在 inbox 里的消息）解析团队消息。
+  static TeamMessage? fromMessage(String recipientId, Message message, {required DateTime time, required int seq}) {
     final source = message.source;
+    // 子代理结束时回到主会话的收尾答复（subagent-settled 通知），只取 closing message。
+    if (source.kind == 'subagent-settled') {
+      final parts = message.parts.whereType<TextPart>().map((p) => p.text.trim()).toList();
+      final at = parts.indexWhere((p) => p.startsWith('Its closing message'));
+      if (at < 0) return null;
+      final body = parts.skip(at + 1).join('\n').trim().replaceFirst(_boilerplate, '').trim();
+      if (body.isEmpty) return null;
+      return TeamMessage(
+        recipientId: recipientId,
+        senderId: asString(source.raw['senderSessionId']),
+        text: body,
+        time: time,
+        seq: seq,
+      );
+    }
     if (source.kind != 'agent-message' && source.kind != 'team-message') return null;
     final texts = message.parts.whereType<TextPart>().map((p) => p.text).toList();
     String? name = asString(source.raw['senderName']);
     if (texts.isNotEmpty) {
-      final match = _prefix.firstMatch(texts.first.trim());
+      final trimmed = texts.first.trim();
+      final match = _prefix.firstMatch(trimmed) ?? _relayPrefix.firstMatch(trimmed);
       if (match != null) {
         name ??= match.group(1);
         texts.removeAt(0);
@@ -486,15 +506,18 @@ class TeamMessage {
         return null;
       }
     }
-    final body = texts.join('\n').trim();
+    // DSH 给子代理任务附加的英文交付说明不属于对话正文，展示时去掉。
+    final body = texts.join('\n').trim().replaceFirst(_boilerplate, '').trim();
     if (body.isEmpty) return null;
     return TeamMessage(
       recipientId: recipientId,
       senderId: asString(source.raw['senderSessionId']) ?? asString(source.raw['senderId']),
       senderName: name,
       text: body,
-      time: event.time,
-      seq: event.seq,
+      time: time,
+      seq: seq,
     );
   }
+
+  static final _boilerplate = RegExp(r'\n*\s*Your final answer is delivered automatically[\s\S]*$');
 }

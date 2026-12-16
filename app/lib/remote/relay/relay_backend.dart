@@ -225,9 +225,15 @@ class RelayHostLink implements HostLink, NetworkInspectableHostLink {
     required this.hostId,
     required this.resolveHost,
     Stream<void>? kicks,
+    Stream<void>? networkChanges,
     Backoff? backoff,
+    this.autoRetryEvery = const Duration(seconds: 30),
+    this.reconnectStall = const Duration(seconds: 45),
+    this.lanAvailable,
+    this.lanUpgradeEvery = const Duration(seconds: 45),
   }) : _backoff = backoff ?? Backoff() {
     _kickSub = kicks?.listen((_) => kick());
+    _networkSub = networkChanges?.listen((_) => networkChanged());
   }
 
   final RelayBackend backend;
@@ -237,16 +243,45 @@ class RelayHostLink implements HostLink, NetworkInspectableHostLink {
   final Future<RelayHost?> Function() resolveHost;
   final Backoff _backoff;
 
+  /// 断线后巡检并重新拉起的间隔。
+  ///
+  /// [_run] 的退避会在几次之后耗尽（或者遇到一次暂时不可重试的失败）就停在
+  /// failed，人不在跟前时那条链接就一直躺着。这里补一个固定间隔的看门狗，
+  /// 把 idle / failed / 卡在 reconnecting 的链接重新拉起来，直到连上或链接被关掉。
+  final Duration autoRetryEvery;
+
+  /// reconnecting 状态多久没有进展就再催一次传输层。
+  final Duration reconnectStall;
+
+  /// 当前这张网是否可能直连到主机（Wi-Fi / 以太网）。null 时不做局域网升级。
+  final Future<bool> Function()? lanAvailable;
+
+  /// 已连接但没有走局域网时，隔多久再试一次升级为局域网直连。
+  ///
+  /// 选路只在建连时做一次：一开始 ICE 没打通局域网、落到 P2P 之后，只要网络
+  /// 接口不变就永远不会再试一次，于是 Wi-Fi 下一直停在 P2P。这里补一个限频
+  /// 的复查，让已连上的链接有机会自己升回局域网。
+  final Duration lanUpgradeEvery;
+
+  /// 连续升级尝试的上限：试几次仍不通就停下，等网络变化再重置。
+  static const lanUpgradeMaxAttempts = 3;
+  Timer? _lanUpgrade;
+  int _lanUpgradeAttempts = 0;
+
   final _statuses = StreamController<HostLinkStatus>.broadcast(sync: true);
   final _clients = StreamController<DshClient>.broadcast();
   final _delay = InterruptibleDelay();
   StreamSubscription<void>? _kickSub;
+  StreamSubscription<void>? _networkSub;
   HostLinkStatus _status = HostLinkStatus.idle;
+  DateTime _statusChangedAt = DateTime.now();
   DshClient? _client;
   Future<DshClient>? _opening;
   bool _closed = false;
   Future<RemoteNetworkStatus?>? _networkInspection;
   int _networkEpoch = 0;
+
+  Timer? _autoRetry;
 
   /// The first client goes out through [open]; later ones through [clients].
   bool _published = false;
@@ -267,7 +302,86 @@ class RelayHostLink implements HostLink, NetworkInspectableHostLink {
   void _emit(HostLinkStatus next) {
     if (_closed) return;
     _status = next;
+    _statusChangedAt = DateTime.now();
     _statuses.add(next);
+  }
+
+  void _scheduleAutoRetry() {
+    _autoRetry?.cancel();
+    _autoRetry = null;
+    if (_closed || _status.phase == HostLinkPhase.connected) return;
+    final retryable =
+        _status.phase == HostLinkPhase.idle ||
+        _status.phase == HostLinkPhase.reconnecting ||
+        (_status.error?.retryable ?? true);
+    if (!retryable) return;
+    _autoRetry = Timer(autoRetryEvery, () {
+      _autoRetry = null;
+      if (_closed || _status.phase == HostLinkPhase.connected) return;
+      switch (_status.phase) {
+        case HostLinkPhase.idle:
+          unawaited(open().then((_) {}, onError: (_) {}));
+        case HostLinkPhase.failed:
+          if (_status.error?.retryable ?? true) retry();
+        case HostLinkPhase.reconnecting:
+          // 传输层自己的重连卡住了：再催一次，别让界面永远停在「重新连接中」。
+          if (DateTime.now().difference(_statusChangedAt) >= reconnectStall) {
+            _statusChangedAt = DateTime.now();
+            retry();
+          }
+        case HostLinkPhase.connecting:
+        case HostLinkPhase.connected:
+          break;
+      }
+      // 重试进了退避循环时由 _run() 自己排下一次；这里保证看门狗不会断。
+      if (!_closed && _status.phase != HostLinkPhase.connected && _autoRetry == null) _scheduleAutoRetry();
+    });
+  }
+
+  void _cancelAutoRetry() {
+    _autoRetry?.cancel();
+    _autoRetry = null;
+  }
+
+  /// 已连接却不是局域网路径时，隔一段时间再试一次升级；连着 LAN 就停。
+  ///
+  /// 只在不走局域网时排队，且只在 Wi-Fi/以太网这类可能直连的网络上试，
+  /// 连试几次仍不行就放弃，等网络变化（[networkChanged]）重新计数。
+  void _scheduleLanUpgrade() {
+    _lanUpgrade?.cancel();
+    _lanUpgrade = null;
+    final probe = lanAvailable;
+    if (_closed || probe == null) return;
+    if (_status.phase != HostLinkPhase.connected || _status.path == RelayPath.lan) {
+      _lanUpgradeAttempts = 0;
+      return;
+    }
+    if (_lanUpgradeAttempts >= lanUpgradeMaxAttempts) return;
+    _lanUpgrade = Timer(lanUpgradeEvery, () {
+      _lanUpgrade = null;
+      if (_closed || _status.phase != HostLinkPhase.connected || _status.path == RelayPath.lan) return;
+      unawaited(() async {
+        bool possible;
+        try {
+          possible = await probe();
+        } catch (_) {
+          possible = false;
+        }
+        if (_closed || !possible) return;
+        if (_status.phase != HostLinkPhase.connected || _status.path == RelayPath.lan) return;
+        final client = _client;
+        if (client == null || !backend.reconnect(client)) return;
+        _lanUpgradeAttempts++;
+        _reconnects = 0;
+        _emit(const HostLinkStatus(HostLinkPhase.reconnecting, attempt: 1));
+      }());
+    });
+  }
+
+  void _cancelLanUpgrade({bool resetAttempts = false}) {
+    _lanUpgrade?.cancel();
+    _lanUpgrade = null;
+    if (resetAttempts) _lanUpgradeAttempts = 0;
   }
 
   @override
@@ -302,6 +416,7 @@ class RelayHostLink implements HostLink, NetworkInspectableHostLink {
       await _delay.wait(delay);
     }
     _emit(HostLinkStatus(HostLinkPhase.failed, error: last));
+    if (last.retryable) _scheduleAutoRetry();
     throw last;
   }
 
@@ -348,6 +463,8 @@ class RelayHostLink implements HostLink, NetworkInspectableHostLink {
     }
     if (_published) _clients.add(client);
     _published = true;
+    _cancelAutoRetry();
+    _scheduleLanUpgrade();
     return client;
   }
 
@@ -362,24 +479,35 @@ class RelayHostLink implements HostLink, NetworkInspectableHostLink {
       case RelayConnectionState.handshaking:
         if (!opened) _emit(_status.withStep(HostLinkStep.login));
       case RelayConnectionState.connected:
-        if (opened) _emit(_connected(_client!));
+        _cancelAutoRetry();
+        if (opened) {
+          _emit(_connected(_client!));
+          _scheduleLanUpgrade();
+        }
       case RelayConnectionState.reconnecting:
+        _cancelLanUpgrade();
         if (opened) {
           _reconnects++;
           _emit(HostLinkStatus(HostLinkPhase.reconnecting, attempt: _reconnects, error: error));
+          // 传输层自己的重连可能一直不回来；看门狗在这里也要盯着。
+          _scheduleAutoRetry();
         }
       case RelayConnectionState.failed:
+        _cancelLanUpgrade();
         if (opened) {
           _emit(
             HostLinkStatus(
               HostLinkPhase.failed,
-              error: error ?? HostLinkError(HostLinkErrorKind.other, appL10n.remoteConnectionStopped),
+              error: error ?? HostLinkError(HostLinkErrorKind.other, appL10n.remoteConnectionStopped, retryable: true),
             ),
           );
         }
+        _scheduleAutoRetry();
       case RelayConnectionState.disconnected:
+        _cancelLanUpgrade();
         _client = null;
         _emit(HostLinkStatus.idle);
+        if (_published) _scheduleAutoRetry();
     }
     if (state == RelayConnectionState.connected) _reconnects = 0;
   }
@@ -437,9 +565,38 @@ class RelayHostLink implements HostLink, NetworkInspectableHostLink {
       final client = _client;
       if (client != null && backend.reconnect(client)) return;
       unawaited(open().then((_) {}, onError: (_) {}));
+    } else if (_status.phase == HostLinkPhase.idle) {
+      // 断开了（disconnected）或还没开始：别等 30 秒看门狗，网络回来/回到前台就立刻连。
+      unawaited(open().then((_) {}, onError: (_) {}));
     } else if (_status.phase == HostLinkPhase.failed && (_status.error?.retryable ?? false)) {
       retry();
     }
+  }
+
+  /// 网络接口真的换了（Wi-Fi ↔ 蜂窝、VPN 起落）。
+  ///
+  /// 和 [kick] 不同：**已连接也要重谈一次传输**。旧的传输（蜂窝上的 TURN、
+  /// 或还活着的旧 socket）在探测里可能仍然「通」，于是切到 Wi-Fi 后永远停在
+  /// 老路径上，不会升级成局域网直连；反过来从 Wi-Fi 切到蜂窝时旧 socket 已
+  /// 死，只能干等它失败再报错。这里直接让客户端重新协商，让新网络自己选路
+  /// （LAN → P2P → TURN → Relay）。
+  void networkChanged() {
+    if (_closed) return;
+    // 换了网络就重新给局域网升级机会。
+    _cancelLanUpgrade(resetAttempts: true);
+    if (_status.phase == HostLinkPhase.connected) {
+      final client = _client;
+      if (client != null && backend.reconnect(client)) {
+        _reconnects = 0;
+        _emit(const HostLinkStatus(HostLinkPhase.reconnecting, attempt: 1));
+        return;
+      }
+      // 没有可复用的客户端：从头连一次。
+      unawaited(open().then((_) {}, onError: (_) {}));
+      return;
+    }
+    // 正在重连 / 已失败 / 空闲：走原来的快路径。
+    kick();
   }
 
   /// "重新连接". A client that stopped on a terminal failure (replaced by
@@ -464,8 +621,11 @@ class RelayHostLink implements HostLink, NetworkInspectableHostLink {
   Future<void> close() async {
     if (_closed) return;
     _closed = true;
+    _cancelAutoRetry();
+    _cancelLanUpgrade();
     _delay.cancel();
     await _kickSub?.cancel();
+    await _networkSub?.cancel();
     final client = _client;
     _client = null;
     if (client != null) await client.close().catchError((_) {});

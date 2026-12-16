@@ -93,7 +93,8 @@ void main() {
     test('server addresses normalize to an origin; bad ones explain themselves', () {
       expect(DshRemoteRelayBackend.normalizeServer('remote.example.com/'), 'https://remote.example.com');
       expect(DshRemoteRelayBackend.normalizeServer('http://192.168.1.5:8080'), 'http://192.168.1.5:8080');
-      expect(() => DshRemoteRelayBackend.normalizeServer('http://example.com'), throwsA(isA<HostLinkError>()));
+      // 自建服务器经 frp / 隧道时常常只有 HTTP，扫码给的也是原样 origin。
+      expect(DshRemoteRelayBackend.normalizeServer('http://example.com'), 'http://example.com');
       expect(() => DshRemoteRelayBackend.normalizeServer('https://x.com/path'), throwsA(isA<HostLinkError>()));
     });
 
@@ -246,6 +247,105 @@ void main() {
       expect(offline.status.phase, HostLinkPhase.failed);
       expect(offline.status.error?.kind, HostLinkErrorKind.hostOffline);
       expect(relay.connected, isEmpty);
+    });
+
+    group('recovery without a tap', () {
+      RelayHostLink fast(RelayBackend backend, {Duration stall = const Duration(milliseconds: 40)}) => RelayHostLink(
+        backend: backend,
+        hostId: 'mac',
+        resolveHost: () async => sampleRelayHosts.first,
+        backoff: Backoff(initial: const Duration(milliseconds: 5), maxAttempts: 1),
+        autoRetryEvery: const Duration(milliseconds: 20),
+        reconnectStall: stall,
+      );
+
+      test('a disconnected link comes back on its own', () async {
+        final link = fast(relay);
+        addTearDown(link.close);
+        await link.open();
+        // The relay client reported the tunnel gone: the link sits idle.
+        relay.onState!(RelayConnectionState.disconnected, null);
+        expect(link.status.phase, HostLinkPhase.idle);
+        await nextStatus(link, (s) => s.isConnected, what: '看门狗自动重连');
+        expect(relay.connects, 2);
+      });
+
+      test('a reconnecting link stuck on the transport layer is nudged again', () async {
+        final link = fast(relay);
+        addTearDown(link.close);
+        final first = await link.open();
+        relay.onState!(
+          RelayConnectionState.reconnecting,
+          const HostLinkError(HostLinkErrorKind.unreachable, '断开', retryable: true),
+        );
+        expect(link.status.phase, HostLinkPhase.reconnecting);
+        // No further relay state arrives: the watchdog must push the carrier.
+        await Future<void>.delayed(const Duration(milliseconds: 120));
+        expect(relay.reconnected, isNotEmpty);
+        expect(relay.reconnected.first, same(first));
+      });
+
+      test('a terminal failure is left alone: no automatic retry loop', () async {
+        final link = fast(relay);
+        addTearDown(link.close);
+        await link.open();
+        relay.onState!(
+          RelayConnectionState.failed,
+          const HostLinkError(HostLinkErrorKind.hostKeyMismatch, '密钥变了'),
+        );
+        expect(link.status.phase, HostLinkPhase.failed);
+        await Future<void>.delayed(const Duration(milliseconds: 120));
+        expect(relay.connects, 1, reason: '需要人来处理的问题不自动重试');
+        expect(relay.reconnected, isEmpty, reason: '也不会去催同一个客户端');
+      });
+
+      test('在 Wi-Fi 上落到 P2P 后会自己再试着升回局域网', () async {
+        relay.path = RelayPath.p2p;
+        var lanPossible = true;
+        final link = RelayHostLink(
+          backend: relay,
+          hostId: 'mac',
+          resolveHost: () async => sampleRelayHosts.first,
+          backoff: Backoff(initial: const Duration(milliseconds: 5), maxAttempts: 1),
+          lanAvailable: () async => lanPossible,
+          lanUpgradeEvery: const Duration(milliseconds: 20),
+        );
+        addTearDown(link.close);
+        final first = await link.open();
+        expect(link.status.path, RelayPath.p2p);
+        await Future<void>.delayed(const Duration(milliseconds: 80));
+        expect(relay.reconnected, contains(first), reason: '限频复查后重新协商一次');
+      });
+
+      test('已经是局域网、或在蜂窝上（lanAvailable 为假）时不折腾', () async {
+        relay.path = RelayPath.lan;
+        final lan = RelayHostLink(
+          backend: relay,
+          hostId: 'mac',
+          resolveHost: () async => sampleRelayHosts.first,
+          backoff: Backoff(initial: const Duration(milliseconds: 5), maxAttempts: 1),
+          lanAvailable: () async => true,
+          lanUpgradeEvery: const Duration(milliseconds: 20),
+        );
+        addTearDown(lan.close);
+        await lan.open();
+        await Future<void>.delayed(const Duration(milliseconds: 80));
+        expect(relay.reconnected, isEmpty, reason: '已经在局域网，没有必要重谈');
+
+        relay.path = RelayPath.p2p;
+        final cellular = RelayHostLink(
+          backend: relay,
+          hostId: 'mac',
+          resolveHost: () async => sampleRelayHosts.first,
+          backoff: Backoff(initial: const Duration(milliseconds: 5), maxAttempts: 1),
+          lanAvailable: () async => false,
+          lanUpgradeEvery: const Duration(milliseconds: 20),
+        );
+        addTearDown(cellular.close);
+        await cellular.open();
+        await Future<void>.delayed(const Duration(milliseconds: 80));
+        expect(relay.reconnected, isEmpty, reason: '蜂窝上不该反复重连');
+      });
     });
   });
 }

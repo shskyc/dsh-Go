@@ -16,6 +16,7 @@ import '../../runtime/runtime_state.dart';
 import '../../share_code/guest_fs.dart';
 import '../../state/android_features.dart';
 import '../../state/app_mode_state.dart';
+import '../../state/build_profile.dart';
 import '../../state/engine_control.dart';
 import '../../state/hosts_state.dart';
 import '../../state/notify_state.dart';
@@ -415,7 +416,8 @@ class _RootGateState extends ConsumerState<RootGate> {
           chooseRuntime: _chooseRuntime,
           beside: _beside,
           onLocal: _chooseRuntime ? _chooseLocal : null,
-          onTavern: _chooseRuntime ? _chooseTavern : null,
+          // 纯远程控制版本没有酒馆 (state/build_profile.dart).
+          onTavern: _chooseRuntime && !kNoTavern ? _chooseTavern : null,
           onSlimDone: _afterSlim,
           onAppearanceDone: _afterAppearance,
           onAccessDone: _afterAccess,

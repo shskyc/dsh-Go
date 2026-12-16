@@ -12,6 +12,7 @@ import '../update/downloader.dart';
 import '../update/installer.dart';
 import '../update/privileged_installer.dart';
 import '../update/release.dart';
+import 'build_profile.dart';
 import '../update/update_config.dart';
 import '../update/update_http.dart';
 import '../update/version.dart';
@@ -119,7 +120,10 @@ class AppUpdateState {
 
   /// HarmonyOS checks the feed and offers a release page, never an APK.
   final bool noticeOnly;
-  bool get checkable => installable || noticeOnly;
+
+  /// 纯远程控制版本不查更新 (build_profile.dart): 没有自动检查、没有更新弹窗，
+  /// 设置里也不出现「检查更新」。
+  bool get checkable => !kNoAutoUpdate && (installable || noticeOnly);
 
   /// The notice can open only a real web page, without embedded credentials.
   /// A newer feed version alone does not establish an OH installable artifact.

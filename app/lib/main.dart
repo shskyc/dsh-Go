@@ -12,6 +12,7 @@ import 'feel/feel.dart';
 import 'launch/launch_state.dart';
 import 'links/page_links.dart' show registerPageLink, tavernPageLink;
 import 'runtime/local_paths.dart';
+import 'state/build_profile.dart';
 import 'state/locale_state.dart';
 import 'ui/common/third_party_licenses.dart';
 import 'ui/fx/metal/metal_shader.dart';
@@ -36,7 +37,8 @@ Future<void> _startApp() async {
   registerThirdPartyLicenses();
   registerFontLicenses();
   // dshgo://open/tavern: the page lives in ui/, which links/ does not import.
-  registerPageLink(tavernPageLink, () => const TavernHomePage());
+  // 纯远程控制版本没有酒馆 (state/build_profile.dart).
+  if (!kNoTavern) registerPageLink(tavernPageLink, () => const TavernHomePage());
   // Edge-to-edge with transparent system bars; pages refine the icon brightness
   // through AnnotatedRegion(dshSystemOverlay(...)).
   SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);

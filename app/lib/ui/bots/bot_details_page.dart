@@ -83,9 +83,7 @@ class BotDetailsPage extends ConsumerWidget {
     if (team == null || bot == null || mobileUnavailable) {
       return AppPage.list(
         title: 'Bot',
-        children: [
-          DsBotUnavailableMessage(status: status, goneIcon: AppIcons.bot, goneTitle: l10n.botsBotGone),
-        ],
+        children: [DsBotUnavailableMessage(status: status, goneIcon: AppIcons.bot, goneTitle: l10n.botsBotGone)],
       );
     }
     final usageResult = ref.watch(dsBotUsageProvider(bot.id));
@@ -316,7 +314,9 @@ extension on String {
 
 /// 「DeepSeek-V4-Pro」 → 「V4 Pro」, kept short for the figures.
 String shortModel(String name) {
-  final stripped = name.replaceFirst(RegExp(r'^deepseek[-_ ]?', caseSensitive: false), '');
+  // Only drop the prefix when a model name follows it: a model itself named
+  // DeepSeek (`DeepSeek · Routing Group`) keeps its name.
+  final stripped = name.replaceFirst(RegExp(r'^deepseek[-_ ]?(?=[A-Za-z0-9])', caseSensitive: false), '');
   final words = stripped
       .split(RegExp(r'[-_ ]+'))
       .where((w) => w.isNotEmpty)

@@ -14,6 +14,7 @@ import 'package:flutter/widgets.dart';
 
 import 'custom_launch.dart';
 import 'launch_media.dart';
+import '../state/build_profile.dart';
 
 /// What a playing clip hears from the native side.
 abstract interface class ClipListener {
@@ -188,7 +189,8 @@ class LaunchClip extends LaunchMedia implements ClipListener {
       Size(custom.width.toDouble(), custom.height.toDouble()),
       // Its own length and a margin: only a player that stalls is cut short.
       Duration(milliseconds: (custom.durationMs ?? 60000) + 2000),
-      custom.audio && custom.sound ? 1 : 0,
+      // 本构建的启动画面安静播放 (state/build_profile.dart)
+      kSilentLaunch ? 0.0 : (custom.audio && custom.sound ? 1.0 : 0.0),
     );
     unawaited(clip._prepare(custom.path));
     return clip;

@@ -26,6 +26,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../state/star_prompt.dart';
+import '../../state/build_profile.dart';
 import '../../state/workshop_account_state.dart';
 import '../../whale_island/whale_island_dna.dart' show WhaleIslandDna;
 import '../../whale_island/whale_island_preview_cache.dart';
@@ -187,8 +188,11 @@ class StarPromptDialog extends StatelessWidget {
                   style: theme.textTheme.bodyMedium?.copyWith(color: scheme.primary, fontWeight: FontWeight.w600),
                 ),
                 const SizedBox(height: 14),
-                const _WhaleIslandStarInviteCard(),
-                const SizedBox(height: 14),
+                // 纯远程控制版本没有 3D 小屋 (state/build_profile.dart).
+                if (!kNoCompanionSide) ...[
+                  const _WhaleIslandStarInviteCard(),
+                  const SizedBox(height: 14),
+                ],
                 FilledButton.icon(
                   key: const ValueKey('star-go'),
                   style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10)),

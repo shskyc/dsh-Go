@@ -152,6 +152,20 @@ class PendingPrompt {
     failureSeq: failureSeq,
   );
 
+  /// 重新投递用：换一个新的 requestId。DSH 的 `hasPromptRequest` 会从日志里
+  /// 记住每一个曾经插入过的 rpcId（包括后来被 remove/cancel 的），拿旧 id
+  /// 重发会被当成重复请求直接返回 accepted 而不再插入。
+  PendingPrompt withRequestId(String id) => PendingPrompt(
+    requestId: id,
+    text: text,
+    time: time,
+    mode: SendMode.now,
+    attachments: attachments,
+    resendable: resendable,
+    sourceKind: sourceKind,
+    sourceForm: sourceForm,
+  );
+
   PendingPrompt failedAt(int seq, {String? editedText}) => PendingPrompt(
     requestId: requestId,
     text: editedText ?? text,
@@ -501,6 +515,7 @@ class ChatController extends Notifier<ChatState> {
   /// here may well have landed; anything else with no inbox slot after a
   /// fresh baseline did not.
   final _delivering = <String>{};
+  /// 本次会话里已被 Host 接受（`session/prompt` 成功返回）的 requestId。
 
   /// Our prompts taken out of the inbox to be sent again ([_takeOut]): their
   /// bubbles stay, as 「发送中」, until they are back.
@@ -1032,6 +1047,9 @@ class ChatController extends Notifier<ChatState> {
     } else {
       _withdrawn.addAll(settled);
     }
+    // Host 已接受、但既没回执也没进 inbox 的（插话常见）：本轮结束时对一下账。
+    // 正文已经出现在记录里的算送达（交给 _dropEchoed 消掉）；确实没到的标成失败，
+    // 留着重发，而不是静默消失。
   }
 
   /// Estimates [ChatState.clockSkew] from live durable events: arrival time
@@ -1339,8 +1357,23 @@ class ChatController extends Notifier<ChatState> {
       for (final event in events.whereType<UserMessageEvent>())
         if (event.isHumanPrompt) ?event.requestId,
     };
-    if (echoed.isEmpty) return;
-    final rest = _pending.where((p) => !echoed.contains(p.requestId)).toList();
+    // 有的 Host 对插话回执不带 rpcId：按正文兜底消掉「插话中」。
+    final texts = <String>[
+      for (final event in events.whereType<UserMessageEvent>())
+        if (event.isHumanPrompt && event.requestId == null && event.message.text.trim().isNotEmpty)
+          event.message.text.trim(),
+    ];
+    if (echoed.isEmpty && texts.isEmpty) return;
+    final rest = <PendingPrompt>[];
+    for (final p in _pending) {
+      if (echoed.contains(p.requestId)) continue;
+      final at = p.inboxId == null && !p.failed ? texts.indexOf(p.text.trim()) : -1;
+      if (at >= 0) {
+        texts.removeAt(at);
+        continue;
+      }
+      rest.add(p);
+    }
     if (rest.length != _pending.length) _pending = List.unmodifiable(rest);
   }
 
@@ -1949,51 +1982,45 @@ class ChatController extends Notifier<ChatState> {
     return _putBack(operation, [last]);
   }
 
-  /// 「立即发送」: stops the running turn so [prompt] goes right away, in its
-  /// place among what else waits (「发送」 does the same for a prompt left
-  /// waiting with no turn running). It is taken out of the inbox first: gone
-  /// already means the agent has read it, and nothing is stopped. After the
-  /// old turn ends it goes back, which starts the next turn. If the stop
-  /// fails, the removed prompt stays visible for retry. Prompts queued
-  /// behind it go back after it, or they would overtake it. Resolves to what
-  /// could not be put back (the screen returns it to the composer).
+  /// 「立即发送」: 先停当前轮，再把这条发出去（「发送」对没有 turn 在跑的
+  /// 等待项做同样的事）。
+  ///
+  /// 顺序很重要：**先停、后取**。旧实现先 `updateQueue(remove)` 再停，然后用
+  /// 同一个 requestId 重投——DSH 的 `hasPromptRequest` 会永久记住插进过
+  /// inbox 的 rpcId（被 canceled 移除的也算），重投被静默当成重复请求，消息
+  /// 就丢了。现在停下之后才取出并用新的 requestId 重投。
+  ///
+  /// 停之前先看一眼本地 inbox：agent 已经取走这条就不必白停一轮。停止失败
+  /// 时消息仍在 inbox，不会丢。排在它后面的 next-turn 消息跟着重发，免得
+  /// 被它插队。返回没能重新投出去的项（界面交回输入框）。
   Future<List<PendingPrompt>> sendNow(PendingPrompt prompt) async {
     final client = _client;
     if (client == null || !_canControl || prompt.isAutomatic || prompt.inboxId == null || !prompt.resendable) {
       return const [];
     }
+    // Agent 已经把它从 inbox 取走：没有要发的了，也不必停当前轮。
+    final found = _waiting().where((p) => p.requestId == prompt.requestId).firstOrNull;
+    if (found == null || found.inboxId == null) return const [];
     final operation = _ChatOperation(ref, client, _syncScope);
-    final hostScope = _approvalScope;
-    final behind = [
-      for (final p in _waiting().skipWhile((p) => p.requestId != prompt.requestId).skip(1))
-        if (p.slot == InboxSlot.nextTurn && p.resendable) p,
-    ];
-    if (!await _takeOut(operation, prompt)) return const [];
-    if (!_currentOperation(operation)) return _retireTaken([prompt]);
     if (_transcript.running) {
       final accepted = await _stop(operation);
       final idle = accepted && await _waitForIdleAfterStop(operation);
       if (!idle || !_currentOperation(operation)) {
-        // Keep the removed prompt on the same Host even if its follow changed.
-        // A replacement Host must never get the old Host's text or attachments.
-        if (ref.mounted && identical(hostScope, _approvalScope)) {
-          _finishMoving(operation, prompt.requestId);
-          final existing = _pending.where((p) => p.requestId == prompt.requestId).firstOrNull;
-          if (existing != null) {
-            _pending = List.unmodifiable([
-              for (final p in _pending) identical(p, existing) ? p.failedAt(_transcript.cursor) : p,
-            ]);
-          } else if (!_inboxIds().contains(prompt.requestId) &&
-              !_transcript.items.whereType<UserChatItem>().any((item) => item.requestId == prompt.requestId)) {
-            // A fresh follow can have already removed the local optimistic copy.
-            _pending = List.unmodifiable([..._pending, prompt.failedAt(_transcript.cursor)]);
-          }
-          state = state.copyWith(pending: _placePending(), error: appL10n.stateChatStopFailed);
-        }
+        if (ref.mounted && _currentOperation(operation)) state = state.copyWith(error: appL10n.stateChatStopFailed);
         return const [];
       }
     }
-    final moved = [prompt];
+    // 停下来后重新看一眼 inbox：这期间被读走的就不重发。
+    final waiting = _waiting();
+    final current = waiting.where((p) => p.requestId == prompt.requestId).firstOrNull;
+    if (current == null || current.inboxId == null || !current.resendable) return const [];
+    final behind = [
+      for (final p in waiting.skipWhile((p) => p.requestId != prompt.requestId).skip(1))
+        if (p.slot == InboxSlot.nextTurn && p.resendable) p,
+    ];
+    if (!await _takeOut(operation, current)) return const [];
+    if (!_currentOperation(operation)) return _retireTaken([current]);
+    final moved = [current];
     for (final p in behind) {
       if (!_currentOperation(operation)) return _retireTaken(moved);
       if (await _takeOut(operation, p)) moved.add(p);
@@ -2039,47 +2066,71 @@ class ChatController extends Notifier<ChatState> {
     }
   }
 
-  /// Sends [prompts] again, in order, after [_takeOut]: each under its own
-  /// request id (DSH dedups those against the inbox and the log only, so the
-  /// echo still lands on its bubble), files staged anew (taking a prompt out
-  /// retired their receipts), an interjection as one again. The first to
-  /// arrive after a stop starts the next turn. Resolves to the ones that did
-  /// not make it back; their bubbles go and the banner says why.
+  /// Sends [prompts] again, in order, after [_takeOut]: each under a **new**
+  /// request id (DSH remembers every rpcId it ever inserted, removed/canceled
+  /// ones included, and silently ignores a reuse), pending bubbles rekeyed to
+  /// the new id, files staged anew (taking a prompt out retired their
+  /// receipts), an interjection as one again. The first to arrive after a stop
+  /// starts the next turn. Resolves to the ones that did not make it back;
+  /// their bubbles go and the banner says why.
   Future<List<PendingPrompt>> _putBack(_ChatOperation operation, List<PendingPrompt> prompts) async {
     final lost = <PendingPrompt>[];
     Object? failure;
     for (final prompt in prompts) {
       if (!_currentOperation(operation)) return _retireTaken([...lost, prompt]);
+      final oldId = prompt.requestId;
+      final freshId = _requestId();
+      PendingPrompt? rekeyed;
+      final next = <PendingPrompt>[];
+      for (final p in _pending) {
+        if (p.requestId == oldId) {
+          rekeyed = p.withRequestId(freshId);
+          next.add(rekeyed);
+        } else {
+          next.add(p);
+        }
+      }
+      _pending = List.unmodifiable(next);
+      final moving = _moving.remove(oldId);
+      if (moving != null) _moving[freshId] = moving;
+      _withdrawn.remove(oldId);
+      final active = rekeyed ?? prompt.withRequestId(freshId);
+      state = state.copyWith(pending: _placePending());
       try {
         await _deliver(
           operation,
           prompt.text,
           prompt.attachments,
           await _stageFiles(operation, prompt.attachments),
-          requestId: prompt.requestId,
+          requestId: freshId,
           mode: prompt.slot == InboxSlot.nextStep ? PromptMode.steer : PromptMode.queue,
         );
         if (!_currentOperation(operation)) return const [];
         // Back in the inbox: taking it out does not withdraw it.
-        _withdrawn.remove(prompt.requestId);
+        _withdrawn.remove(freshId);
       } catch (e) {
         if (!_currentOperation(operation)) return const [];
         // Its echo already came: it got there.
-        if (!_pending.any((p) => p.requestId == prompt.requestId)) continue;
-        lost.add(prompt);
+        if (!_pending.any((p) => p.requestId == freshId)) continue;
+        lost.add(active);
         failure = e;
         if (_outcomeUnknown(e)) {
-          _unsettled = (content: _contentKey(prompt.text, prompt.attachments), requestId: prompt.requestId);
+          _unsettled = (content: _contentKey(prompt.text, prompt.attachments), requestId: freshId);
         }
       } finally {
-        if (_currentOperation(operation)) _finishMoving(operation, prompt.requestId);
+        if (_currentOperation(operation)) _finishMoving(operation, freshId);
       }
     }
     // Never return a retired Host's content into the replacement composer.
     if (!_currentOperation(operation)) return const [];
     if (failure != null) {
+      // 重新投递失败的，气泡留着并标成失败：不静默消失，用户能编辑后重发。
+      // 同时也把这条交回调用方，界面负责把文字放回输入框。
       final gone = {for (final p in lost) p.requestId};
-      _pending = List.unmodifiable(_pending.where((p) => !gone.contains(p.requestId)));
+      _pending = List.unmodifiable([
+        for (final p in _pending)
+          if (gone.contains(p.requestId)) (p.failed ? p : p.failedAt(_transcript.cursor)) else p,
+      ]);
       state = state.copyWith(error: _sendFailure(failure));
     }
     _publish();

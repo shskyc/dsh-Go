@@ -13,6 +13,7 @@ import '../../../l10n/l10n.dart';
 import '../../../performance/performance_state.dart';
 import '../../../state/android_features.dart';
 import '../../../state/ask_ai.dart' show askAiAvailableProvider;
+import '../../../state/build_profile.dart';
 import '../../../state/engine_settings_state.dart';
 import '../../../state/hosts_state.dart';
 import '../../../state/phone_state.dart';
@@ -70,6 +71,7 @@ String? unavailableReason(WidgetRef ref, SpotCondition? condition, L10n l10n) {
   final met = switch (condition) {
     null => true,
     SpotCondition.localHost => ref.watch(activeHostProvider).isLocal,
+    SpotCondition.localEngine => !kRemoteOnly,
     SpotCondition.phoneControlOn => ref.watch(phoneProvider.select((s) => !s.loaded || s.status.enabled)),
     SpotCondition.nativeUi => ref.watch(askAiAvailableProvider),
     SpotCondition.openChat => ref.watch(currentSessionProvider) != null,
@@ -266,7 +268,13 @@ typedef _IndexKey = ({bool androidFeatures, String locale});
 /// Older plugin titles use AppLocale.current even when passed a locale.
 final _searchIndexProvider = Provider.autoDispose.family<SettingsSearchIndex, _IndexKey>(
   (ref, key) => SettingsSearchIndex(
-    spots: [...SettingsIndex.spots, ...ref.watch(_pluginSpotsProvider)],
+    // 纯远程控制版本没有 本机引擎 页，也没有它上面的行 (state/build_profile.dart).
+    spots: [
+      for (final spot in [...SettingsIndex.spots, ...ref.watch(_pluginSpotsProvider)])
+        if (!(kRemoteOnly && (spot.condition == SpotCondition.localEngine || spot.page == SettingsPageId.engine)))
+          if (!(kNoAutoUpdate && (identical(spot, Spots.updateCheck) || identical(spot, Spots.updateAuto))))
+            spot,
+    ],
     features: ref.watch(featureSectionsProvider),
     zh: lookupL10n(AppLocale.zhCN),
     en: lookupL10n(AppLocale.en),

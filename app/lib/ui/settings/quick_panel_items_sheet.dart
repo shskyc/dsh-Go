@@ -29,11 +29,11 @@ class QuickPanelItemsSheet extends ConsumerStatefulWidget {
 class _QuickPanelItemsSheetState extends ConsumerState<QuickPanelItemsSheet> {
   /// Every destination as the rows stand: what's stored first, in its order,
   /// then the rest. Only the ticked ones' order is stored.
-  late final List<DrawerDestination> _rows = [
+  late final List<DrawerDestination> _rows = QuickPanelPrefs.forBuild([
     ...ref.read(quickPanelProvider).items,
     for (final d in DrawerDestination.values)
       if (!ref.read(quickPanelProvider).items.contains(d)) d,
-  ];
+  ]);
   late final Set<DrawerDestination> _ticked = {...ref.read(quickPanelProvider).items};
 
   void _save() => unawaited(ref.read(quickPanelProvider.notifier).setItems(_rows.where(_ticked.contains).toList()));

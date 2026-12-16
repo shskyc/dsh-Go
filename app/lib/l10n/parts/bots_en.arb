@@ -52,6 +52,7 @@
   "botsWriteScopes": "Write scopes",
   "botsMessagesReadFailed": "Couldn’t load messages",
   "botsNoMemberMessages": "No messages between members yet",
+  "botsMainSession": "Main session",
   "botsMessagesIncomplete": "Some members’ messages didn’t load · Retry",
   "botsDateTime": "{date} {time}",
   "botsViewDetails": "View details",

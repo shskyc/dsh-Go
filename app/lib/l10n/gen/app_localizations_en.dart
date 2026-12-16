@@ -2353,6 +2353,9 @@ class L10nEn extends L10n {
   String get botsNoMemberMessages => 'No messages between members yet';
 
   @override
+  String get botsMainSession => 'Main session';
+
+  @override
   String get botsMessagesIncomplete => 'Some members’ messages didn’t load · Retry';
 
   @override
@@ -20390,6 +20393,13 @@ class L10nEn extends L10n {
   String get remoteSelfHostedEmailSignIn => 'Self-hosted server · Email sign-in';
 
   @override
+  String get remoteScanLogin => 'Scan to sign in';
+
+  @override
+  String get remoteScanLoginHint =>
+      'Scan the App sign-in QR code shown by the Remote plugin on your computer — it carries the server, email and password';
+
+  @override
   String get remoteBrowserSignInPending => 'Finish signing in in your browser…';
 
   @override
@@ -21027,6 +21037,91 @@ class L10nEn extends L10n {
 
   @override
   String get searchKwRemoteCompactHistory => 'compact slim lite history tools transfer bandwidth remote';
+
+  @override
+  String get remoteTunnels => 'Tunnels';
+
+  @override
+  String get remoteTunnelsEmpty =>
+      'After you sign in by scanning the QR code, the access tunnels offered by your computer appear here with their health.';
+
+  @override
+  String remoteTunnelsCurrentConnection(String path) {
+    return 'Current connection: $path';
+  }
+
+  @override
+  String get remoteTunnelLan => 'LAN';
+
+  @override
+  String get remoteTunnelCloud => 'Cloud server';
+
+  @override
+  String get remoteTunnelZeronews => 'ZeroNews';
+
+  @override
+  String get remoteTunnelNatapp => 'natapp';
+
+  @override
+  String get remoteTunnelOnline => 'Online';
+
+  @override
+  String get remoteTunnelOffline => 'Unavailable';
+
+  @override
+  String get remoteTunnelChecking => 'Checking…';
+
+  @override
+  String get remoteTunnelCurrent => 'Current';
+
+  @override
+  String get remoteTunnelDetailsTitle => 'Tunnel details';
+
+  @override
+  String get remoteTunnelDetailsKind => 'Type';
+
+  @override
+  String get remoteTunnelDetailsStatus => 'Status';
+
+  @override
+  String get remoteTunnelDetailsLatency => 'Latency';
+
+  @override
+  String get remoteTunnelDetailsCurrent => 'Current connection';
+
+  @override
+  String get remoteTunnelDetailsInUse => 'In use';
+
+  @override
+  String get remoteTunnelDetailsNotInUse => 'Not in use';
+
+  @override
+  String get remoteTunnelDetailsLink => 'Link';
+
+  @override
+  String get remoteTunnelDetailsNote => 'Note';
+
+  @override
+  String get remoteTunnelDetailsNoteBody =>
+      'This is a DSH Web entry on the computer; the native remote connection picks its own route and does not use this link.';
+
+  @override
+  String get remoteHostDeleteAction => 'Delete host';
+
+  @override
+  String remoteHostDeleteTitle(String name) {
+    return 'Delete host “$name”?';
+  }
+
+  @override
+  String get remoteHostDeleteBody =>
+      'This removes the host from your account and revokes its device credential. DSH and your chats on the computer are not affected.';
+
+  @override
+  String get remoteHostDeleted => 'Host deleted';
+
+  @override
+  String get remoteHostHiddenOnly => 'Hidden on this phone (could not revoke on the server)';
 
   @override
   String get remotePairEntry => 'Pair a computer by scanning';

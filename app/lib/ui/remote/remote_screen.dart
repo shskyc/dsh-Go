@@ -1,36 +1,33 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../l10n/l10n.dart';
-import '../../remote/relay/relay_backend.dart';
+import '../../remote/link_status.dart' show RelayPath;
 import '../../runtime/local_footprint.dart';
 import '../../runtime/runtime_state.dart';
 import '../../state/account_api.dart' show AccountProfile;
-import '../../state/app_info.dart';
 import '../../state/connection_state.dart';
 import '../../state/hosts_state.dart';
+import '../../state/relay_host_admin.dart';
+import '../../state/remote_tunnels_state.dart';
 import '../account/account_widgets.dart' show AccountAvatar;
 import '../common/app_dialog.dart';
-import '../common/ask_ai.dart';
 import '../common/overview_card.dart';
 import '../common/status_chip.dart';
 import '../settings/settings_widgets.dart';
 import '../shell/page_frame.dart';
 import '../theme/app_icons.dart';
 import '../theme/theme.dart';
-import '../web/web_view_page.dart';
 import 'host_key_dialog.dart';
 import 'host_status.dart';
 import 'link_progress.dart';
 import 'network_details_sheet.dart';
 import 'pairing_page.dart';
 import 'relay_credit.dart';
-import 'relay_login_sheet.dart';
+import 'scan_login_page.dart';
 import 'ssh_host_form.dart';
-import 'session_backup_page.dart';
 
 /// 远程主机 (a list page): the computers and servers this phone can drive.
 ///
@@ -60,22 +57,6 @@ class _RemoteScreenState extends ConsumerState<RemoteScreen> {
       unawaited(ref.read(hostsProvider.notifier).ready);
       unawaited(ref.read(relayAccountProvider.notifier).refresh());
     });
-  }
-
-  void _openConsole() {
-    final l10n = context.l10n;
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => WebViewPage(
-          url: Uri.parse(AppInfo.remoteConsole),
-          title: l10n.remoteConsole,
-          subtitle: 'dsh.r2049.cn',
-          allowOpenExternal: true,
-          // Android suspends the page in the background and its connection drops.
-          reloadAfterBackground: const Duration(seconds: 60),
-        ),
-      ),
-    );
   }
 
   Future<void> _use(HostRef host) async {
@@ -122,26 +103,13 @@ class _RemoteScreenState extends ConsumerState<RemoteScreen> {
       );
   }
 
-  /// A host added while this phone has nothing to run on (no runtime, first
-  /// run) is the one to use: take it at once instead of a second tap.
-  Future<void> _addSsh() async {
-    final saved = await Navigator.of(context)
-        .push<SshHostConfig>(MaterialPageRoute(builder: (_) => const SshHostFormPage()));
-    if (saved == null || !mounted) return;
-    final nothingHere = ref.read(localRuntimeProvider).status.runtimeMissing;
-    if (nothingHere && ref.read(activeHostProvider).isLocal) await _use(HostRef.ssh(saved.id));
-  }
-
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final ssh = ref.watch(hostsProvider.select((s) => s.ssh));
-    final readFailed = ref.watch(hostsProvider.select((s) => s.readError != null));
     final active = ref.watch(activeHostProvider);
     final (signedIn, refreshing) = ref.watch(
       relayAccountProvider.select((a) => (a.value?.signedIn ?? false, a.value?.refreshing ?? false)),
     );
-    void push(Widget page) => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
     return AppPage.list(
       title: l10n.commonRemoteHost,
       subtitle: Text(l10n.remoteHostsIntro),
@@ -152,45 +120,17 @@ class _RemoteScreenState extends ConsumerState<RemoteScreen> {
             tooltip: l10n.remoteRefreshHosts,
             onPressed: refreshing ? null : () => unawaited(ref.read(relayAccountProvider.notifier).refresh()),
           ),
-        const AskAiButton(AskAiTopic.remote),
       ],
       children: [
         const _AccountCard(),
         _ActiveCard(active: active),
         if (signedIn) _RelayHostsSection(onUse: (h) => unawaited(_use(h)), onOffline: _useOffline),
-        SettingsSection(
-          title: l10n.remoteSshHosts,
-          footer: Text(l10n.remoteSshRequirements),
-          children: [
-            if (readFailed)
-              SettingsTile(
-                key: const ValueKey('retry-ssh-host-list'),
-                icon: AppIcons.refresh,
-                title: l10n.commonRetry,
-                subtitle: l10n.commonFailedTryAgain,
-                onTap: () => unawaited(ref.read(hostsProvider.notifier).ready),
-              ),
-            for (final h in ssh)
-              _SshRow(
-                config: h,
-                active: active == HostRef.ssh(h.id),
-                onTap: () => unawaited(_use(HostRef.ssh(h.id))),
-                onEdit: () => push(SshHostFormPage(existing: h)),
-              ),
-            SettingsTile(
-              icon: AppIcons.add,
-              tinted: false,
-              spot: Spots.addSshHost,
-              subtitle: ssh.isEmpty ? l10n.remoteSshDirect : null,
-              onTap: () => unawaited(_addSsh()),
-            ),
-          ],
-        ),
+        const _TunnelsSection(),
         SettingsSection(
           title: l10n.remoteConnectionSettings,
           children: [
             // Only meaningful once there is a host to come back to.
-            if (ssh.isNotEmpty || signedIn)
+            if (signedIn)
               SettingsSwitchTile(
                 key: const ValueKey('remote-auto-connect'),
                 spot: Spots.remoteAutoConnect,
@@ -205,24 +145,6 @@ class _RemoteScreenState extends ConsumerState<RemoteScreen> {
               subtitle: l10n.remoteCompactHistoryHint,
               value: ref.watch(remoteCompactHistoryProvider),
               onChanged: (value) => unawaited(ref.read(remoteCompactHistoryProvider.notifier).set(value)),
-            ),
-          ],
-        ),
-        SettingsSection(
-          title: l10n.commonMore,
-          children: [
-            SettingsTile(
-              icon: AppIcons.save,
-              tinted: false,
-              spot: Spots.remoteSessionBackup,
-              onTap: () => push(const SessionBackupPage()),
-            ),
-            SettingsTile(
-              icon: AppIcons.webConsole,
-              tinted: false,
-              title: l10n.remoteWebConsole,
-              subtitle: l10n.remoteWebConsoleProvider,
-              onTap: _openConsole,
             ),
           ],
         ),
@@ -253,7 +175,7 @@ class _AccountCard extends ConsumerWidget {
         footer: available
             ? RelayCredit(server: server.isEmpty || server == 'dsh.r2049.cn' ? null : server)
             : Text(l10n.remoteUnavailable),
-        children: [_LoginCard(account: account, available: available, loading: async.isLoading && !async.hasValue)],
+        children: [_LoginCard(account: account, available: available)],
       );
     }
     return OverviewCard(
@@ -370,10 +292,7 @@ class _ActiveCard extends ConsumerWidget {
                         () async {
                           if (ref.read(relayAccountProvider).value?.user?.provider == 'password') {
                             final backend = ref.read(relayBackendProvider);
-                            final signedIn = await showSelfHostedLogin(
-                              context,
-                              initialServer: ref.read(relayServerProvider) ?? defaultRelayServer,
-                            );
+                            final signedIn = await showScanLogin(context);
                             if (signedIn == true &&
                                 context.mounted &&
                                 ref.read(activeHostProvider) == active &&
@@ -470,57 +389,161 @@ class _EdgeTextButton extends StatelessWidget {
   }
 }
 
-/// A trailing 20dp icon button whose glyph ends at the row's 16dp edge.
-class _EdgeIconButton extends StatelessWidget {
-  const _EdgeIconButton({required this.icon, required this.tooltip, required this.onPressed});
+// ── 隧道（电脑端扫码登录时给的 DSH Web 访问入口）──────────────────────────────
 
-  final Widget icon;
-  final String tooltip;
-  final VoidCallback? onPressed;
+String _tunnelName(L10n l10n, String kind) => switch (kind) {
+  'lan' => l10n.remoteTunnelLan,
+  'cloud' => l10n.remoteTunnelCloud,
+  'zeronews' => l10n.remoteTunnelZeronews,
+  'natapp' => l10n.remoteTunnelNatapp,
+  _ => kind,
+};
 
-  @override
-  Widget build(BuildContext context) {
-    // Compact box 40, glyph 20: 10 of air; row padding 12 → nudge 6.
-    return Transform.translate(
-      offset: const Offset(SettingsMetrics.trailingPad + 10 - SettingsMetrics.inset, 0),
-      child: IconButton(
-        tooltip: tooltip,
-        visualDensity: VisualDensity.compact,
-        color: DshColors.of(context).textTertiary,
-        icon: icon,
-        onPressed: onPressed,
-      ),
-    );
-  }
-}
-
-class _SshRow extends ConsumerWidget {
-  const _SshRow({required this.config, required this.active, required this.onTap, required this.onEdit});
-
-  final SshHostConfig config;
-  final bool active;
-  final VoidCallback onTap;
-  final VoidCallback onEdit;
+/// 「隧道」：电脑在扫码登录时给的访问入口，显示名字与健康状况，并标出当前连接走的是哪条。
+/// 原生连接里局域网直连对应「局域网」；其余（P2P / TURN / Relay）都靠云服务器
+/// 协商或中转，统一标在「云服务器」上。页脚仍写实际路径（如 P2P 点对点）。
+class _TunnelsSection extends ConsumerWidget {
+  const _TunnelsSection();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = context.l10n;
-    final view = active ? watchHostStatus(ref, HostRef.ssh(config.id)) : null;
+    final tunnels = ref.watch(remoteTunnelsProvider.select((s) => s.tunnels));
+    final health = ref.watch(tunnelHealthProvider);
+    final active = ref.watch(activeHostProvider);
+    final status = active.kind == HostKind.relay ? ref.watch(hostLinkStatusProvider(active)).value : null;
+    final connected = status?.isConnected == true;
+    final path = connected ? (status!.network?.path ?? status.path) : null;
+    final currentKind = switch (path) {
+      RelayPath.lan => 'lan',
+      RelayPath.p2p || RelayPath.direct || RelayPath.turn || RelayPath.relay => 'cloud',
+      _ => null,
+    };
+    return SettingsSection(
+      title: l10n.remoteTunnels,
+      footer: tunnels.isEmpty
+          ? Text(l10n.remoteTunnelsEmpty)
+          : path == null
+          ? null
+          : Text(l10n.remoteTunnelsCurrentConnection(path.label)),
+      children: [
+        for (final tunnel in tunnels)
+          Builder(
+            builder: (context) {
+              final name = _tunnelName(l10n, tunnel.kind);
+              final current = tunnel.kind == currentKind;
+              final h = health[tunnel.kind];
+              return _TunnelRow(
+                name: name,
+                current: current,
+                health: h,
+                onTap: () => _showTunnelDetails(context, tunnel: tunnel, name: name, health: h, current: current),
+              );
+            },
+          ),
+      ],
+    );
+  }
+}
+
+String _tunnelStateText(L10n l10n, TunnelHealth? health) => health == null
+    ? l10n.remoteTunnelChecking
+    : health.ok
+    ? l10n.remoteTunnelOnline
+    : l10n.remoteTunnelOffline;
+
+String _tunnelStatusText(L10n l10n, TunnelHealth? health) =>
+    health?.ok == true && health?.ms != null ? '${_tunnelStateText(l10n, health)} · ${health!.ms} ms' : _tunnelStateText(l10n, health);
+
+/// 点隧道弹出详情：能拿到的都列出来，链接去掉 query（里面的 token 不显示）。
+Future<void> _showTunnelDetails(
+  BuildContext context, {
+  required RemoteTunnel tunnel,
+  required String name,
+  required TunnelHealth? health,
+  required bool current,
+}) {
+  final l10n = context.l10n;
+  final theme = Theme.of(context);
+  final colors = DshColors.of(context);
+  Widget row(String label, String value) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 4),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SizedBox(width: 76, child: Text(label, style: theme.textTheme.bodySmall?.copyWith(color: colors.textTertiary))),
+        Expanded(child: Text(value, style: theme.textTheme.bodyMedium)),
+      ],
+    ),
+  );
+  return showAppDialog<void>(
+    context: context,
+    builder: (dialog) => AlertDialog(
+      title: Text(l10n.remoteTunnelDetailsTitle),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            row(l10n.remoteTunnels, name),
+            row(l10n.remoteTunnelDetailsKind, tunnel.kind),
+            row(l10n.remoteTunnelDetailsStatus, _tunnelStateText(l10n, health)),
+            row(
+              l10n.remoteTunnelDetailsLatency,
+              health?.ms == null ? '—' : '${health!.ms} ms',
+            ),
+            row(
+              l10n.remoteTunnelDetailsCurrent,
+              current ? l10n.remoteTunnelDetailsInUse : l10n.remoteTunnelDetailsNotInUse,
+            ),
+            const SizedBox(height: 12),
+            Text(
+              l10n.remoteTunnelDetailsLink,
+              style: theme.textTheme.bodySmall?.copyWith(color: colors.textTertiary),
+            ),
+            const SizedBox(height: 4),
+            SelectableText(tunnel.safeUrl, style: theme.textTheme.bodyMedium),
+            const SizedBox(height: 12),
+            Text(
+              l10n.remoteTunnelDetailsNoteBody,
+              style: theme.textTheme.bodySmall?.copyWith(color: colors.textTertiary, height: 1.5),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(dialog), child: Text(l10n.commonClose)),
+      ],
+    ),
+  );
+}
+
+class _TunnelRow extends StatelessWidget {
+  const _TunnelRow({required this.name, required this.current, required this.health, required this.onTap});
+
+  final String name;
+  final bool current;
+  final TunnelHealth? health;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final primary = Theme.of(context).colorScheme.primary;
+    final status = _tunnelStatusText(l10n, health);
     return Semantics(
-      selected: active,
+      selected: current,
       inMutuallyExclusiveGroup: true,
       child: SettingsTile(
-        icon: hostKindIcon(HostKind.ssh),
+        icon: AppIcons.link,
         tinted: false,
-        title: config.name,
-        subtitle: config.address,
+        title: name,
+        subtitle: status,
         onTap: onTap,
-        value: view == null ? null : _HostState(view),
-        trailing: _EdgeIconButton(
-          icon: const Icon(AppIcons.configure, size: 20),
-          tooltip: l10n.commonEdit,
-          onPressed: onEdit,
-        ),
+        value: current
+            ? Text(l10n.remoteTunnelCurrent, style: TextStyle(color: primary))
+            : null,
+        trailing: current ? Icon(AppIcons.selected, size: 20, color: primary) : null,
       ),
     );
   }
@@ -541,22 +564,27 @@ class _RelayHostsSection extends ConsumerWidget {
     final account = ref.watch(relayAccountProvider).value ?? const RelayAccountState();
     final active = ref.watch(activeHostProvider);
     final notifier = ref.read(relayAccountProvider.notifier);
+    final hidden = ref.watch(hiddenRelayHostsProvider);
+    final hosts = [
+      for (final h in account.hosts)
+        if (!hidden.contains(h.id)) h,
+    ];
     return SettingsSection(
       title: 'DSH Remote',
-      footer: account.hostsFailed && account.hosts.isNotEmpty
+      footer: account.hostsFailed && hosts.isNotEmpty
           ? Text(l10n.remoteErrRefreshHosts, style: TextStyle(color: DshColors.of(context).danger))
-          : account.hosts.length > 1
+          : hosts.length > 1
           ? Text(l10n.remoteSwitchWarning)
           : null,
       children: [
-        if (account.hosts.isEmpty && account.hostsFailed)
+        if (hosts.isEmpty && account.hostsFailed)
           SettingsTile(
             icon: AppIcons.refresh,
             tinted: false,
             title: l10n.remoteErrHostsRetry,
             onTap: () => unawaited(notifier.refresh()),
           )
-        else if (account.hosts.isEmpty)
+        else if (hosts.isEmpty)
           SettingsTile(
             icon: AppIcons.computer,
             tinted: false,
@@ -564,13 +592,14 @@ class _RelayHostsSection extends ConsumerWidget {
             subtitle: l10n.remoteRelaySetupHelp,
           )
         else
-          for (final h in account.hosts)
+          for (final h in hosts)
             _RelayRow(
               host: h,
               active: active == HostRef.relay(h.id),
               onTap: h.online || active == HostRef.relay(h.id)
                   ? () => onUse(HostRef.relay(h.id, name: h.name))
                   : () => onOffline(h),
+              onDelete: () => unawaited(_deleteRelayHost(context, ref, h)),
             ),
         if (ref.watch(relayPairingSupportProvider).value ?? false)
           SettingsTile(
@@ -584,27 +613,17 @@ class _RelayHostsSection extends ConsumerWidget {
   }
 }
 
-/// GitHub first (the usual way in), then the Server's own order.
-List<RelayAuthProvider> _orderedProviders(List<RelayAuthProvider> providers) => [
-  for (final p in providers)
-    if (p.id == 'github') p,
-  for (final p in providers)
-    if (p.id != 'github') p,
-];
-
 class _LoginCard extends ConsumerWidget {
-  const _LoginCard({required this.account, required this.available, required this.loading});
+  const _LoginCard({required this.account, required this.available});
 
   final RelayAccountState account;
   final bool available;
-  final bool loading;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = context.l10n;
     final theme = Theme.of(context);
     final colors = DshColors.of(context);
-    final notifier = ref.read(relayAccountProvider.notifier);
     return Padding(
       padding: const EdgeInsets.fromLTRB(SettingsMetrics.inset, 12, SettingsMetrics.inset, 12),
       child: Column(
@@ -630,167 +649,158 @@ class _LoginCard extends ConsumerWidget {
             ],
           ),
           const SizedBox(height: 14),
-          if (!account.loggingIn && available && (ref.watch(relayPairingSupportProvider).value ?? false)) ...[
+          // 只留扫码登录：扫电脑端 Remote 插件「App 登录」的二维码，
+          // 服务器地址 / 邮箱 / 密码都在码里，不再走浏览器登录和配对流程。
+          if (available) ...[
             FilledButton.tonalIcon(
-              onPressed: () => Navigator.of(context).push(RemotePairingPage.route()),
+              onPressed: () => showScanLogin(context),
               icon: const Icon(AppIcons.qrCode, size: 18),
-              label: Text(l10n.remotePairEntry),
+              label: Text(l10n.remoteScanLogin),
             ),
             Padding(
               padding: const EdgeInsets.fromLTRB(4, 6, 4, 12),
               child: Text(
-                l10n.remotePairEntryHint,
+                l10n.remoteScanLoginHint,
                 textAlign: TextAlign.center,
                 style: theme.textTheme.bodySmall?.copyWith(color: colors.textTertiary),
               ),
             ),
           ],
-          if (account.loggingIn)
-            _Waiting(url: account.loginUrl, onCancel: notifier.cancelLogin)
-          else if (account.providers.isEmpty)
-            // No provider list (a Server too old to list them, or unreachable):
-            // one generic browser sign-in.
-            FilledButton.icon(
-              onPressed: available && !loading ? () => unawaited(notifier.login()) : null,
-              icon: const Icon(AppIcons.openExternal, size: 18),
-              label: Text(available ? l10n.remoteBrowserSignIn : l10n.remoteComingSoon),
-            )
-          else
-            ..._signInButtons(context, account, notifier, enabled: available && !loading),
           if (account.error case final e?) ...[
             const SizedBox(height: 10),
             Text(e, style: theme.textTheme.bodySmall?.copyWith(color: colors.danger)),
           ],
-          if (available)
-            Padding(
-              padding: const EdgeInsets.only(top: 4),
-              child: Center(
-                child: TextButton(
-                  style: TextButton.styleFrom(
-                    foregroundColor: colors.textTertiary,
-                    minimumSize: const Size(0, 36),
-                    textStyle: theme.textTheme.labelMedium,
-                  ),
-                  onPressed: account.loggingIn ? null : () => showSelfHostedLogin(context),
-                  child: Text(l10n.remoteSelfHostedEmailSignIn),
-                ),
-              ),
-            ),
         ],
       ),
     );
   }
 }
 
-/// One button per sign-in provider: the first (GitHub, see
-/// [_orderedProviders]) is the page's filled action, the rest stay tonal.
-List<Widget> _signInButtons(
-  BuildContext context,
-  RelayAccountState account,
-  RelayAccountController notifier, {
-  required bool enabled,
-}) {
-  final l10n = context.l10n;
-  final providers = _orderedProviders(account.providers);
-  VoidCallback? tap(RelayAuthProvider provider) =>
-      enabled ? () => unawaited(notifier.login(providerId: provider.id)) : null;
-  const icon = Icon(AppIcons.openExternal, size: 18);
-  return [
-    for (final (i, provider) in providers.indexed) ...[
-      if (i > 0) const SizedBox(height: 8),
-      if (i == 0)
-        FilledButton.icon(
-          onPressed: tap(provider),
-          icon: icon,
-          label: Text(l10n.remoteSignInWithProvider(provider.displayName)),
-        )
-      else
-        FilledButton.tonalIcon(
-          onPressed: tap(provider),
-          icon: icon,
-          label: Text(l10n.remoteSignInWithProvider(provider.displayName)),
-        ),
-    ],
-  ];
-}
-
-class _Waiting extends StatelessWidget {
-  const _Waiting({required this.url, required this.onCancel});
-
-  final Uri? url;
-  final VoidCallback onCancel;
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = context.l10n;
-    final theme = Theme.of(context);
-    final colors = DshColors.of(context);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Row(
-          children: [
-            const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2.2)),
-            const SizedBox(width: 12),
-            Expanded(child: Text(l10n.remoteBrowserSignInPending, style: theme.textTheme.bodyMedium)),
-            TextButton(onPressed: onCancel, child: Text(l10n.commonCancel)),
-          ],
-        ),
-        if (url case final u?)
-          Align(
-            alignment: Alignment.centerLeft,
-            child: TextButton.icon(
-              style: TextButton.styleFrom(foregroundColor: colors.textTertiary, padding: EdgeInsets.zero),
-              onPressed: () => Clipboard.setData(ClipboardData(text: u.toString())),
-              icon: const Icon(AppIcons.copy, size: 15),
-              label: Text(l10n.remoteCopySignInLink),
-            ),
-          ),
-      ],
-    );
-  }
-}
-
 class _RelayRow extends ConsumerWidget {
-  const _RelayRow({required this.host, required this.active, required this.onTap});
+  const _RelayRow({required this.host, required this.active, required this.onTap, required this.onDelete});
 
   final RelayHost host;
   final bool active;
   final VoidCallback? onTap;
+  final VoidCallback onDelete;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
     final scheme = Theme.of(context).colorScheme;
+    final colors = DshColors.of(context);
+    final l10n = context.l10n;
     final hostRef = HostRef.relay(host.id, name: host.name);
     final status = active ? ref.watch(hostLinkStatusProvider(hostRef)).value : null;
     final view = status == null ? HostStatusView.ofRelayHost(host) : HostStatusView.ofLink(status);
+    final connected = status?.isConnected == true;
+    // 主机名、系统/版本各占一行；连接方式和状态放在下面一行，不再和标题抢宽度。
+    final subtitleStyle = theme.textTheme.bodySmall?.copyWith(color: colors.textTertiary);
     return Semantics(
       key: ValueKey('remote-row-${host.id}'),
       selected: active,
       inMutuallyExclusiveGroup: true,
-      child: SettingsTile(
-        icon: hostKindIcon(HostKind.relay),
-        tinted: false,
-        title: host.name,
-        subtitle: host.subtitle,
+      child: InkWell(
         onTap: onTap,
-        value: KeyedSubtree(
-          key: ValueKey('remote-status-${host.id}'),
-          child: status?.isConnected == true
-              ? Tooltip(
-                  message: context.l10n.remoteNetworkDetails,
-                  child: TextButton.icon(
-                    key: ValueKey('remote-network-${host.id}'),
-                    onPressed: () => showRemoteNetworkDetails(context, hostRef),
-                    icon: const Icon(AppIcons.info, size: 16),
-                    label: Text((status!.network?.path ?? status.path)?.label ?? context.l10n.remoteNetworkDetails),
-                  ),
-                )
-              : _HostState(view),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(SettingsMetrics.inset, 10, 8, 10),
+          child: Row(
+            children: [
+              SettingsLineIcon(hostKindIcon(HostKind.relay)),
+              const SizedBox(width: SettingsMetrics.iconGap),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      host.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: settingsTitleStyle(context)?.copyWith(color: scheme.onSurface),
+                    ),
+                    if (host.subtitle.isNotEmpty) ...[
+                      const SizedBox(height: 1),
+                      Text(host.subtitle, maxLines: 1, overflow: TextOverflow.ellipsis, style: subtitleStyle),
+                    ],
+                    const SizedBox(height: 4),
+                    KeyedSubtree(
+                      key: ValueKey('remote-status-${host.id}'),
+                      child: connected
+                          ? Tooltip(
+                              message: l10n.remoteNetworkDetails,
+                              child: TextButton.icon(
+                                key: ValueKey('remote-network-${host.id}'),
+                                onPressed: () => showRemoteNetworkDetails(context, hostRef),
+                                style: TextButton.styleFrom(
+                                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                                  minimumSize: const Size(0, 28),
+                                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                  visualDensity: VisualDensity.compact,
+                                ),
+                                icon: const Icon(AppIcons.info, size: 16),
+                                label: Text((status!.network?.path ?? status.path)?.label ?? l10n.remoteNetworkDetails),
+                              ),
+                            )
+                          : _HostState(view),
+                    ),
+                  ],
+                ),
+              ),
+              if (active) ...[const SizedBox(width: 4), Icon(AppIcons.selected, size: 20, color: scheme.primary)],
+              IconButton(
+                key: ValueKey('remote-delete-${host.id}'),
+                tooltip: l10n.remoteHostDeleteAction,
+                icon: const Icon(AppIcons.delete, size: 18),
+                visualDensity: VisualDensity.compact,
+                color: colors.textTertiary,
+                onPressed: onDelete,
+              ),
+            ],
+          ),
         ),
-        trailing: active ? Icon(AppIcons.selected, size: 20, color: scheme.primary) : const SizedBox(width: 20),
-        chevron: false,
       ),
     );
   }
+}
+
+/// 删除一台 DSH Remote 主机：确认后先让服务器吊销（能的话），再清掉本机的固定记录并刷新列表。
+Future<void> _deleteRelayHost(BuildContext context, WidgetRef ref, RelayHost host) async {
+  final l10n = context.l10n;
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  final ok = await showAppDialog<bool>(
+    context: context,
+    builder: (dialog) => AlertDialog(
+      title: Text(l10n.remoteHostDeleteTitle(host.name)),
+      content: Text(l10n.remoteHostDeleteBody),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(dialog, false), child: Text(l10n.commonCancel)),
+        FilledButton(
+          style: FilledButton.styleFrom(
+            backgroundColor: DshColors.of(dialog).danger,
+            foregroundColor: DshColors.of(dialog).onDanger,
+          ),
+          onPressed: () => Navigator.pop(dialog, true),
+          child: Text(l10n.commonDelete),
+        ),
+      ],
+    ),
+  );
+  if (ok != true) return;
+  final server = ref.read(relayServerProvider) ?? defaultRelayServer;
+  final backend = ref.read(relayBackendProvider);
+  final outcome = await deleteRelayHost(server: server, hostId: host.id);
+  await backend.forgetHost(host);
+  if (outcome == RelayHostDeleteOutcome.hidden) {
+    await ref.read(hiddenRelayHostsProvider.notifier).hide(host.id);
+  }
+  if (ref.read(activeHostProvider) == HostRef.relay(host.id)) {
+    ref.read(activeHostProvider.notifier).select(HostRef.local);
+  }
+  await ref.read(relayAccountProvider.notifier).refresh();
+  messenger?.showSnackBar(
+    SnackBar(
+      content: Text(outcome == RelayHostDeleteOutcome.revoked ? l10n.remoteHostDeleted : l10n.remoteHostHiddenOnly),
+    ),
+  );
 }

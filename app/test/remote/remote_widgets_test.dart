@@ -6,13 +6,16 @@ import 'dart:ui' show Tristate;
 
 import 'package:dsh_app/state/android_features.dart';
 import 'package:dsh_app/l10n/l10n.dart';
+import 'package:dsh_app/remote/link_status.dart';
 import 'package:dsh_app/remote/secret_store.dart';
 import 'package:dsh_app/runtime/runtime_state.dart';
 import 'package:dsh_app/state/connection_state.dart';
 import 'package:dsh_app/state/hosts_state.dart';
+import 'package:dsh_app/state/remote_tunnels_state.dart';
 import 'package:dsh_app/ui/remote/host_switcher.dart';
 import 'package:dsh_app/ui/remote/remote_screen.dart';
 import 'package:dsh_app/ui/remote/ssh_host_form.dart';
+import 'package:dsh_app/ui/settings/settings_widgets.dart';
 import 'package:dsh_app/ui/theme/theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -65,9 +68,9 @@ void main() {
     localRuntimeProvider.overrideWith(() => FakeRuntime(const LocalRuntimeState(loaded: true, status: runningStatus))),
   ];
 
-  Future<ProviderContainer> pump(WidgetTester tester, Widget home) async {
+  Future<ProviderContainer> pump(WidgetTester tester, Widget home, {List<Override> extra = const []}) async {
     usePhoneSurface(tester);
-    await tester.pumpWidget(goldenApp(home: home, brightness: Brightness.light, overrides: overrides()));
+    await tester.pumpWidget(goldenApp(home: home, brightness: Brightness.light, overrides: [...overrides(), ...extra]));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
     return ProviderScope.containerOf(tester.element(find.byType(MaterialApp)));
@@ -124,7 +127,7 @@ void main() {
     expect(find.textContaining('raw server'), findsNothing);
   });
 
-  testWidgets('remote rows announce selection and align their status right edges', (tester) async {
+  testWidgets('remote rows announce selection and line their status up under the name', (tester) async {
     final semantics = tester.ensureSemantics();
     relay.hosts = [sampleRelayHosts.first, const RelayHost(id: 'second', name: '另一台主机', online: true)];
     SharedPreferences.setMockInitialValues({ActiveHostController.prefsKey: const HostRef.relay('mac').encode()});
@@ -140,7 +143,9 @@ void main() {
     );
     final first = tester.getRect(find.byKey(const ValueKey('remote-status-mac')));
     final second = tester.getRect(find.byKey(const ValueKey('remote-status-second')));
-    expect(first.right, closeTo(second.right, 0.1));
+    // 状态单独占一行、与主机名左对齐，不再和标题挤在同一行抢宽度。
+    expect(first.left, closeTo(second.left, 0.1));
+    expect(first.left, closeTo(tester.getTopLeft(find.text('家里的 Mac')).dx, 0.1));
     semantics.dispose();
   });
 
@@ -384,6 +389,81 @@ void main() {
     await tester.pump();
     expect(c.read(activeHostProvider), HostRef.local);
   });
+
+  testWidgets('tunnels mark the cloud server on TURN and open details without the token', (tester) async {
+    SharedPreferences.setMockInitialValues({
+      ActiveHostController.prefsKey: const HostRef.relay('mac').encode(),
+      'remote_tunnels_v1': jsonEncode({
+        'tunnels': [
+          {'kind': 'lan', 'url': 'http://192.168.1.5:7377/?token=t'},
+          {'kind': 'cloud', 'url': 'http://111.229.241.101:8080/?token=t'},
+        ],
+      }),
+    });
+    linkStatus = const HostLinkStatus(HostLinkPhase.connected, path: RelayPath.turn);
+    await pump(tester, const RemoteScreen(), extra: [tunnelHealthProvider.overrideWith(_FakeTunnelHealth.new)]);
+    await frames(tester, 5);
+    expect(find.text('局域网'), findsOneWidget);
+    expect(find.text('云服务器'), findsOneWidget);
+    final cloudRow = find.ancestor(of: find.text('云服务器'), matching: find.byType(SettingsTile));
+    expect(find.descendant(of: cloudRow, matching: find.text('当前')), findsOneWidget);
+    expect(find.text('当前连接：TURN'), findsOneWidget);
+    await tester.tap(find.text('云服务器'));
+    await frames(tester);
+    expect(find.text('服务器地址无效'), findsNothing);
+    expect(find.byType(SnackBar), findsNothing);
+    expect(find.text('隧道详情'), findsOneWidget);
+    final link = tester.widget<SelectableText>(find.byType(SelectableText)).data!;
+    expect(link, 'http://111.229.241.101:8080/');
+    expect(link, isNot(contains('token')));
+    await tester.tap(find.text('关闭'));
+    await frames(tester);
+  });
+
+  testWidgets('tunnel LAN is marked current only on a real LAN path', (tester) async {
+    SharedPreferences.setMockInitialValues({
+      ActiveHostController.prefsKey: const HostRef.relay('mac').encode(),
+      'remote_tunnels_v1': jsonEncode({
+        'tunnels': [
+          {'kind': 'lan', 'url': 'http://192.168.1.5:7377/?token=t'},
+          {'kind': 'cloud', 'url': 'http://111.229.241.101:8080/?token=t'},
+        ],
+      }),
+    });
+    linkStatus = const HostLinkStatus(HostLinkPhase.connected, path: RelayPath.lan);
+    await pump(tester, const RemoteScreen(), extra: [tunnelHealthProvider.overrideWith(_FakeTunnelHealth.new)]);
+    await frames(tester, 5);
+    expect(find.text('当前'), findsOneWidget);
+    final lanRow = find.ancestor(of: find.text('局域网'), matching: find.byType(SettingsTile));
+    expect(find.descendant(of: lanRow, matching: find.text('当前')), findsOneWidget);
+    expect(find.text('当前连接：LAN 局域网'), findsOneWidget);
+  });
+
+  testWidgets('P2P marks the cloud server as the route in use, footer keeps the real path', (tester) async {
+    SharedPreferences.setMockInitialValues({
+      ActiveHostController.prefsKey: const HostRef.relay('mac').encode(),
+      'remote_tunnels_v1': jsonEncode({
+        'tunnels': [
+          {'kind': 'lan', 'url': 'http://192.168.1.5:7377/?token=t'},
+          {'kind': 'cloud', 'url': 'http://111.229.241.101:8080/?token=t'},
+        ],
+      }),
+    });
+    linkStatus = const HostLinkStatus(HostLinkPhase.connected, path: RelayPath.p2p);
+    await pump(tester, const RemoteScreen(), extra: [tunnelHealthProvider.overrideWith(_FakeTunnelHealth.new)]);
+    await frames(tester, 5);
+    final cloudRow = find.ancestor(of: find.text('云服务器'), matching: find.byType(SettingsTile));
+    expect(find.descendant(of: cloudRow, matching: find.text('当前')), findsOneWidget);
+    expect(find.text('当前连接：P2P 点对点'), findsOneWidget);
+  });
+}
+
+class _FakeTunnelHealth extends TunnelHealthController {
+  @override
+  Map<String, TunnelHealth> build() => const {
+    'lan': TunnelHealth(ok: true, ms: 45),
+    'cloud': TunnelHealth(ok: true, ms: 148),
+  };
 }
 
 class _Launcher extends StatelessWidget {

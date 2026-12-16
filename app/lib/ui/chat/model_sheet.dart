@@ -34,13 +34,14 @@ import 'composer.dart';
 /// 模型名的短写:去掉重复的厂商路径(`deepseek/deepseek-…`)和 "DeepSeek-" 前缀,连字符换空格,
 /// 首字母大写。`DeepSeek-V4-Pro` → `V4 Pro`;`deepseek/deepseek-v4.1-flash` → `V4.1 Flash`。
 /// 别的厂商路径留着:`a/shared` 和 `b/shared` 还分得开。
+/// 前缀后面没有名字时不去掉:模型本身就叫 DeepSeek(如 `DeepSeek · Routing Group`)要原样留着。
 String shortModelName(String raw) {
   final slash = raw.indexOf('/');
   final vendor = slash > 0 ? raw.substring(0, slash).toLowerCase() : null;
   final name = vendor != null && raw.substring(slash + 1).toLowerCase().startsWith(vendor)
       ? raw.substring(slash + 1)
       : raw;
-  final stripped = name.replaceFirst(RegExp(r'^deepseek[-_ ]?', caseSensitive: false), '');
+  final stripped = name.replaceFirst(RegExp(r'^deepseek[-_ ]?(?=[A-Za-z0-9])', caseSensitive: false), '');
   final words = stripped
       .split(RegExp(r'[-_ ]+'))
       .where((w) => w.isNotEmpty)
@@ -50,9 +51,16 @@ String shortModelName(String raw) {
 }
 
 /// 胶囊上的模型短名;没有选择时是「选择模型」。
+/// 目录偶尔会刷新/暂时读不到这条路由，这时沿用上一次解析到的显示名，
+/// 不要在「Deepseek · Routing Group」和原始 id「Group/ds」之间来回跳。
+final Map<String, String> _lastModelShortNames = {};
+
 String modelShortName(ModelSelection? selection, ModelCatalog? catalog) {
   if (selection == null) return appL10n.viewModelSelect;
-  return shortModelName(findModel(catalog, selection)?.name ?? selection.model);
+  final key = '${selection.provider}\u0000${selection.model}';
+  final model = findModel(catalog, selection);
+  if (model != null) return _lastModelShortNames[key] = shortModelName(model.name);
+  return _lastModelShortNames[key] ?? shortModelName(selection.model);
 }
 
 /// 思考深度的中文名。协议词(off/low/high/max)不直接给人看。

@@ -15,12 +15,15 @@ import 'dart:io';
 import 'dart:math' show max;
 
 import 'package:clock/clock.dart';
-import 'package:flutter/services.dart';
+import 'package:flutter/services.dart' hide HapticFeedback;
+
+import 'haptic_feedback.dart';
 import 'package:flutter/widgets.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'feel_patterns.dart';
+import '../state/build_profile.dart';
 
 export 'feel_patterns.dart' show Haptic;
 
@@ -341,6 +344,8 @@ abstract final class Feel {
   }
 
   static void haptic(Haptic kind) {
+    // 本构建不产生任何振动 (state/build_profile.dart).
+    if (kNoVibration) return;
     if (!prefs.value.haptics || !_inFront) return;
     if (_nativeHaptics) {
       unawaited(_channel.invokeMethod<void>('haptic', kind.name).catchError((Object _) {}));
@@ -418,6 +423,8 @@ abstract final class Feel {
   /// The launch screen's motion starts: its haptic, and its sound if that is loaded within [wait]
   /// (late, it would no longer belong to the picture).
   static Future<void> launch({Duration wait = const Duration(milliseconds: 250)}) async {
+    // 本构建的启动画面不发声、不震动 (state/build_profile.dart).
+    if (kSilentLaunch) return;
     final pending = _pendingLaunch = Object();
     final started = clock.now();
     // Whether [done] is done, waiting for it until [wait] after the start at most.

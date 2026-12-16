@@ -11,6 +11,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../l10n/l10n.dart';
+import '../../state/build_profile.dart';
 import '../../state/visit_days_state.dart';
 import '../common/pressable.dart';
 import '../common/sliding_number.dart';
@@ -26,6 +27,10 @@ class DrawerTopLine extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    // 本构建不展示「来过 x 天」，也不提供来过的日历 (state/build_profile.dart):
+    // 只留品牌字标，不计数、不可点、没有未点亮的小点。
+    if (kNoVisits) return BrandLockup(height: height);
+
     final l10n = context.l10n;
     final scheme = Theme.of(context).colorScheme;
     final visits = ref.watch(visitDaysProvider);

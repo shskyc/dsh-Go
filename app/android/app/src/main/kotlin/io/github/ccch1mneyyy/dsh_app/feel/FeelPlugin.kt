@@ -22,6 +22,14 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 
 /**
+ * 本构建（纯远程控制版）不产生任何振动。
+ *
+ * Dart 侧 `kNoVibration` 已经先挡了一层，这里是原生侧的最后一道：即使有别的
+ * 调用方直接走 `dsh/feel` 的 `haptic`，也不会真正驱动马达。
+ */
+private const val HAPTICS_ENABLED = false
+
+/**
  * 声音与触感: MethodChannel `dsh/feel` (lib/feel/feel.dart).
  *
  * Every haptic is a few beats (lib/feel/feel_patterns.dart): when, how strong, how sharp, and for a
@@ -159,6 +167,8 @@ class FeelPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
     }
 
     private fun vibrate(name: String) {
+        // 本构建不产生任何振动 (Dart 侧 state/build_profile.dart 的 kNoVibration 已先挡一层).
+        if (!HAPTICS_ENABLED) return
         val vibrator = vibrator ?: return
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
         val steps = plans.getOrPut(name) { plan(vibrator, patterns[name] ?: return) ?: return }

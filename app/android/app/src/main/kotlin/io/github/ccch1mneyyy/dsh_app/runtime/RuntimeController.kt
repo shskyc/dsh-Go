@@ -135,6 +135,11 @@ class RuntimeController private constructor(private val app: Context) : DshProce
     init {
         phase = try {
             if (installer.isCurrent()) Phase.INSTALLED else Phase.NOT_INSTALLED
+        } catch (e: java.io.FileNotFoundException) {
+            // 纯远程控制构建 (app/lib/state/build_profile.dart, kRemoteOnly):
+            // APK 里没有 assets/runtime/manifest.json，本机就没有运行环境可装，
+            // 这不是错误，而是「本机未安装」。
+            Phase.NOT_INSTALLED
         } catch (e: Exception) {
             error = "manifest: ${e.message}"
             Phase.ERROR

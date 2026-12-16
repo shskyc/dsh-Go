@@ -231,6 +231,9 @@ class HeaderAgents {
 
   bool get isChild => parent != null;
   bool get hasTeam => team != null && leadId != null;
+  /// Agent Teams 开着但一个队友、一条任务都没有：这时它不是「编队」，
+  /// 只是套着一层空壳，应当照常显示下面的子代理。
+  bool get hasTeamContent => hasTeam && !(team?.isEmpty ?? true);
   bool get isEmpty => !isChild && children == 0 && !hasTeam;
 
   @override
@@ -461,8 +464,12 @@ Future<List<SessionLogEvent>> _recentEvents(DshClient client, String sessionId) 
 
 /// Recent messages plus the members whose logs could not be read. A successful
 /// empty snapshot is different from a failed or prematurely closed follow.
+///
+/// [messages] 总是在构造时按时间排好、新的在前：调用方（测试夹具、预览）不必
+/// 自己排，也不会出现「旧的在上面」。
 class TeamMessagesSnapshot {
-  const TeamMessagesSnapshot({this.messages = const [], this.unreadableMembers = const <String>{}});
+  TeamMessagesSnapshot({List<TeamMessage> messages = const [], this.unreadableMembers = const <String>{}})
+    : messages = List.unmodifiable([...messages]..sort((a, b) => b.time.compareTo(a.time)));
 
   final List<TeamMessage> messages;
   final Set<String> unreadableMembers;
@@ -474,37 +481,65 @@ class TeamMessagesSnapshot {
 final teamMessagesProvider = FutureProvider.autoDispose.family<TeamMessagesSnapshot, String>((ref, leadId) async {
   final conn = ref.watch(activeConnectionProvider).value;
   final team = ref.watch(teamProvider(leadId)).value;
+  final subagents = [for (final node in ref.watch(subagentLineageProvider(leadId))) ...node.flattened];
   // A new turn anywhere in the team may have carried a message.
   ref.watch(
     hostSessionsProvider.select(
       (s) =>
-          [for (final m in team?.members ?? const <TeamMember>[]) '${m.id}:${s[m.id]?.running}:${s[m.id]?.updatedAt}']
+          [
+            for (final m in team?.members ?? const <TeamMember>[]) '${m.id}:${s[m.id]?.running}:${s[m.id]?.updatedAt}',
+            for (final n in subagents) '${n.id}:${s[n.id]?.running}:${s[n.id]?.updatedAt}',
+          ]
               .join('|'),
     ),
   );
-  if (conn == null || team == null) return const TeamMessagesSnapshot();
+  if (conn == null || team == null) return TeamMessagesSnapshot();
   final client = conn.client;
   final out = <TeamMessage>[];
   final unreadable = <String>{};
+  // 团队成员和普通子代理的收件箱都读：两边都用 agent-message 投递。
+  final recipients = <(String, SubagentAddress?)>[
+    // 主会话自己的收件箱：子代理发给主会话的消息也在这里。
+    (leadId, null),
+    for (final m in team.members) (m.id, m.lead ? null : SubagentAddress(parentSessionId: leadId, childSessionId: m.id)),
+    for (final n in subagents) (n.id, n.address),
+  ];
   await Future.wait([
-    for (final m in team.members)
+    for (final (id, route) in recipients)
       () async {
-        if (!m.lead) {
-          client.routeSubagent(SubagentAddress(parentSessionId: leadId, childSessionId: m.id));
-        }
+        if (route != null) client.routeSubagent(route);
         try {
-          for (final e in await _recentEvents(client, m.id)) {
-            final message = TeamMessage.fromEvent(m.id, e);
+          for (final e in await _recentEvents(client, id)) {
+            // 子代理发给主会话的 agent-message 多是「我已回…」「已分别发给…」这类传话汇报，
+            // 不进消息时间线；子代理结束时的收尾答复走 subagent-settled，照常显示。
+            if (id == leadId && e is UserMessageEvent && e.message.source.kind == 'agent-message') continue;
+            final message = TeamMessage.fromEvent(id, e);
             if (message != null) out.add(message);
+          }
+          // 还在 inbox 里排队的 agent-message（例如子代理刚回、主会话还在忙时）
+          // 还没写进日志，也要显示。
+          try {
+            final projections = await client.projections(id);
+            if (projections != null) {
+              final at = DateTime.now();
+              for (final list in projections.inbox.values) {
+                for (final m in list) {
+                  if (id == leadId && m.source.kind == 'agent-message') continue;
+                  final message = TeamMessage.fromMessage(id, m, time: at, seq: projections.asOfSeq);
+                  if (message != null) out.add(message);
+                }
+              }
+            }
+          } catch (_) {
+            // 读不到 inbox 投影不影响已读到的日志消息。
           }
         } catch (_) {
           // Preserve the readable members, without presenting a partial result
           // (or all failed reads) as a complete, successfully empty inbox.
-          unreadable.add(m.id);
+          unreadable.add(id);
         }
       }(),
   ]);
-  out.sort((a, b) => b.time.compareTo(a.time));
   return TeamMessagesSnapshot(
     messages: List.unmodifiable(out),
     unreadableMembers: Set.unmodifiable(unreadable),

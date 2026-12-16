@@ -68,8 +68,9 @@ void main() {
     expect(find.text('tester'), findsOneWidget);
     expect(find.text('当前'), findsOneWidget);
     expect(find.textContaining('负责人'), findsOneWidget);
-    expect(find.text('运行中'), findsOneWidget);
-    expect(find.text('1 位成员在工作'), findsOneWidget);
+    // One team member plus one subagent are working.
+    expect(find.text('运行中'), findsNWidgets(2));
+    expect(find.text('2 位成员在工作'), findsOneWidget);
   });
 
   testWidgets('a teammate opens its conversation through the Lead', (tester) async {
@@ -140,7 +141,9 @@ void main() {
     final first = tester.getTopLeft(find.textContaining('第二个返回 409'));
     final second = tester.getTopLeft(find.textContaining('防抖改好后'));
     expect(first.dy, lessThan(second.dy));
-    expect(find.textContaining('reviewer'), findsWidgets);
+    // 「发送方 → 接收方」是一段富文本（Text.rich）。团队成员同时也是子代理时，
+    // 显示子代理的中文标签（「审查改动」）而不是英文名 reviewer。
+    expect(find.textContaining('审查改动', findRichText: true), findsWidgets);
   });
 
   testWidgets('bundle off: switch it on from the page', (tester) async {

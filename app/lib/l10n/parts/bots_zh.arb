@@ -125,6 +125,7 @@
   "botsWriteScopes": "写入范围",
   "botsMessagesReadFailed": "没能读到消息",
   "botsNoMemberMessages": "成员之间还没有消息",
+  "botsMainSession": "主会话",
   "botsMessagesIncomplete": "部分成员的消息没能读到 · 重试",
   "botsDateTime": "{date} {time}",
   "@botsDateTime": {

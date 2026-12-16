@@ -17,6 +17,7 @@ import 'l10n/l10n.dart';
 import 'performance/performance_state.dart';
 import 'performance/refresh_rate.dart';
 import 'remote/remote_background.dart';
+import 'state/build_profile.dart';
 import 'state/app_info.dart';
 import 'state/appearance_state.dart';
 import 'state/locale_state.dart';
@@ -89,7 +90,7 @@ class _DshAppState extends ConsumerState<DshApp> with WidgetsBindingObserver {
     // 公测版: the star prompt counts time in front from launch, in either 界面.
     if (ref.read(starPromptGateProvider)) ref.read(starPromptProvider);
     // 伙伴小屋: her invitation ledger is read now, so it is known before the room opens.
-    ref.read(companionInitiativeProvider);
+    if (!kNoCompanionSide) ref.read(companionInitiativeProvider);
     // 刷新率: some systems cap third-party apps at 60 Hz and then show their per-app
     // switch as an in-app setting; the app answers frames to run at the fastest rate
     // while it is actually drawing (see RefreshRateService).
@@ -222,13 +223,14 @@ class _DshAppState extends ConsumerState<DshApp> with WidgetsBindingObserver {
     if (widget.home == null) ref.watch(remoteBackgroundProvider);
     // Only Android's native phone control knows her sessions.
     if (Platform.isAndroid) {
-      ref.watch(companionPhoneSessionsBridgeProvider);
+      if (!kNoCompanionSide) ref.watch(companionPhoneSessionsBridgeProvider);
       ref.watch(phoneOperatorBridgeProvider);
     }
-    ref.watch(companionAlwaysOnOwnerProvider);
+    // 纯远程控制版本没有伙伴与宠物 (state/build_profile.dart).
+    if (!kNoCompanionSide) ref.watch(companionAlwaysOnOwnerProvider);
     // Each day the app is opened counts for 来过的日子, from the first launch on.
     if (widget.home == null) ref.listen(visitDaysProvider, (_, _) {});
-    if (ref.watch(companionResidencyProvider.select((s) => s.enabled))) {
+    if (!kNoCompanionSide && ref.watch(companionResidencyProvider.select((s) => s.enabled))) {
       ref.watch(petOverlayBridgeProvider);
     }
     // 刷新率设置改动时告诉原生;setMode 对同一个值不做任何事。

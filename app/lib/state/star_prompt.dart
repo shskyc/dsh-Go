@@ -22,6 +22,7 @@ import '../phone/phone_channel.dart' show PhoneTaskStatus;
 import '../pets/pet_signals.dart' show petFocusProvider, petPendingProvider;
 import '../update/update_config.dart' show updateRepo;
 import 'draft_store.dart';
+import 'build_profile.dart';
 import 'notify_state.dart' show appForegroundProvider, chatOnScreenProvider;
 import 'phone_state.dart' show phoneChannelProvider;
 import 'sessions_state.dart' show currentSessionProvider;
@@ -31,7 +32,9 @@ import 'voice_state.dart';
 const starPromptEnabled = bool.fromEnvironment('DSH_STAR_PROMPT');
 
 /// The switch as the app reads it (tests turn it on).
-final starPromptGateProvider = Provider<bool>((ref) => starPromptEnabled);
+///
+/// 纯远程控制版本不问 Star (build_profile.dart).
+final starPromptGateProvider = Provider<bool>((ref) => !kNoStarPrompt && starPromptEnabled);
 
 /// Where 「去 GitHub 点 Star」 goes: the public repository's page (its releases
 /// are the app's updates).

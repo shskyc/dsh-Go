@@ -277,10 +277,10 @@ void main() {
   });
 
   group('server url', () {
-    test('normalizes origins and refuses plain HTTP to public hosts', () {
+    test('normalizes origins and accepts plain HTTP hosts', () {
       expect(normalizeServerUrl('dsh.r2049.cn/').toString(), 'https://dsh.r2049.cn');
       expect(normalizeServerUrl('http://127.0.0.1:8080').toString(), 'http://127.0.0.1:8080');
-      expect(() => normalizeServerUrl('http://example.com'), throwsArgumentError);
+      expect(normalizeServerUrl('http://example.com').toString(), 'http://example.com');
       expect(() => normalizeServerUrl('https://example.com/app'), throwsArgumentError);
       expect(
         controlSocketUrl(normalizeServerUrl('https://dsh.r2049.cn')).toString(),

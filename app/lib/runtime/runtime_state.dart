@@ -5,6 +5,7 @@ import 'package:flutter/services.dart' show MissingPluginException, PlatformExce
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../l10n/l10n.dart';
+import '../state/build_profile.dart';
 import '../state/settings_state.dart';
 import '../state/read_list_epoch.dart';
 import 'background_protection.dart';
@@ -127,6 +128,9 @@ class LocalRuntimeController extends Notifier<LocalRuntimeState> {
 
   @override
   LocalRuntimeState build() {
+    // 纯远程控制版本: 手机上没有本机引擎，所有 本机 入口都走远程主机
+    // (state/build_profile.dart). Nothing starts, nothing installs.
+    if (kRemoteOnly) return const LocalRuntimeState(available: false, loaded: true);
     // Keep collecting before the log screen opens, without watching its updates.
     ref.read(localRuntimeLogsProvider);
     _sub = _bridge.events.listen(_onEvent, onError: (_) {});

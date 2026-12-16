@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../companion/companion_float.dart';
 import '../state/android_features.dart';
+import '../state/build_profile.dart';
 import '../state/live_activity_state.dart';
 import '../state/notify_state.dart';
 import '../ui/common/app_dialog.dart';
@@ -26,6 +27,9 @@ final petOverlayPushProvider = Provider<Future<void> Function(PetState state)>(
 /// change (equal states are not pushed twice). Failures are dropped: no
 /// native side in tests, or the overlay is off.
 final petOverlayBridgeProvider = Provider<void>((ref) {
+  // 纯远程控制版本没有宠物 (state/build_profile.dart): 不喂给悬浮层，
+  // 也不把「她一直在」之类的伴侣服务拉起来。
+  if (kNoCompanionSide) return;
   ref.watch(companionFloatProvider.notifier);
   ref.watch(petOverlayActionBridgeProvider);
   // The status bar's live activity tells the same state in words.

@@ -15,8 +15,9 @@ import '../util/bytes.dart';
 final Uri defaultRemoteServer = Uri.parse('https://dsh.r2049.cn');
 
 /// Normalizes a user-entered Server address to an origin without a trailing
-/// slash. HTTPS is required except for loopback / private-network hosts
-/// (development and self-hosting on a LAN).
+/// slash. HTTPS and plain HTTP are both accepted: self-hosted servers behind
+/// a LAN address or a tunnel (frp / natapp) often only speak HTTP, and the
+/// app's own scan-login QR carries the exact origin.
 Uri normalizeServerUrl(Object input) {
   var text = (input is Uri ? input.toString() : input.toString()).trim();
   while (text.endsWith('/')) {
@@ -29,34 +30,15 @@ Uri normalizeServerUrl(Object input) {
     throw ArgumentError.value(input, 'serverUrl', 'must be a bare origin');
   }
   final scheme = uri.scheme.toLowerCase();
-  if (scheme != 'https' && !(scheme == 'http' && _isPrivateHost(uri.host))) {
-    throw ArgumentError.value(input, 'serverUrl', 'must use HTTPS (HTTP only for local/private hosts)');
+  if (scheme != 'https' && scheme != 'http') {
+    throw ArgumentError.value(input, 'serverUrl', 'must use http or https');
   }
-  return Uri(scheme: scheme, host: uri.host, port: uri.hasPort ? uri.port : null);
-}
-
-bool _isPrivateHost(String host) {
-  // Uri.host keeps brackets around IPv6 literals; parse bytes rather than
-  // prefixes so expanded, compressed and uppercase spellings agree.
-  final literal = host.startsWith('[') && host.endsWith(']') ? host.substring(1, host.length - 1) : host;
-  final address = InternetAddress.tryParse(literal);
-  if (address == null) {
-    return host == 'localhost' || host.endsWith('.local') || host.endsWith('.test') || host.endsWith('.localhost');
+  // An all-digits-and-dots host must be a real IPv4 literal (10.0.0.256 is not).
+  final host = uri.host;
+  if (RegExp(r'^[0-9.]+$').hasMatch(host) && InternetAddress.tryParse(host) == null) {
+    throw ArgumentError.value(input, 'serverUrl', 'invalid IPv4 address');
   }
-  final bytes = address.rawAddress;
-  if (address.type == InternetAddressType.IPv6) {
-    return (bytes[0] & 0xfe) == 0xfc ||
-        (bytes[0] == 0xfe && (bytes[1] & 0xc0) == 0x80) ||
-        (bytes.last == 1 && bytes.take(15).every((byte) => byte == 0));
-  }
-  final a = bytes[0];
-  final b = bytes[1];
-  return a == 10 ||
-      a == 127 ||
-      (a == 172 && b >= 16 && b <= 31) ||
-      (a == 192 && b == 168) ||
-      (a == 169 && b == 254) ||
-      (a == 100 && b >= 64 && b <= 127);
+  return Uri(scheme: scheme, host: host, port: uri.hasPort ? uri.port : null);
 }
 
 /// `wss://<host>/ws/v1/connect` for [server].

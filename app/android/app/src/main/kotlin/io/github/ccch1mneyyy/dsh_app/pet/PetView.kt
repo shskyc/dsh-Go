@@ -1,5 +1,7 @@
 package io.github.ccch1mneyyy.dsh_app.pet
 
+import io.github.ccch1mneyyy.dsh_app.feel.hapticOff
+
 import io.github.ccch1mneyyy.dsh_app.i18n.AppStrings
 import io.github.ccch1mneyyy.dsh_app.R
 import android.annotation.SuppressLint
@@ -273,7 +275,7 @@ internal class PetView(context: Context, private val listener: Listener) : Frame
         if (touching && !dragging) {
             longPressed = true
             taps.clear()
-            performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            hapticOff()
             listener.onLongPress(lastX, lastY)
         }
     }

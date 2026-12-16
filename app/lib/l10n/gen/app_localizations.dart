@@ -4196,6 +4196,12 @@ abstract class L10n {
   /// **'成员之间还没有消息'**
   String get botsNoMemberMessages;
 
+  /// No description provided for @botsMainSession.
+  ///
+  /// In zh, this message translates to:
+  /// **'主会话'**
+  String get botsMainSession;
+
   /// No description provided for @botsMessagesIncomplete.
   ///
   /// In zh, this message translates to:
@@ -35676,6 +35682,18 @@ abstract class L10n {
   /// **'自建服务器 · 邮箱登录'**
   String get remoteSelfHostedEmailSignIn;
 
+  /// No description provided for @remoteScanLogin.
+  ///
+  /// In zh, this message translates to:
+  /// **'扫码登录'**
+  String get remoteScanLogin;
+
+  /// No description provided for @remoteScanLoginHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'扫电脑端 Remote 插件的「App 登录」二维码，自动带上服务器地址、邮箱和密码'**
+  String get remoteScanLoginHint;
+
   /// No description provided for @remoteBrowserSignInPending.
   ///
   /// In zh, this message translates to:
@@ -36713,6 +36731,162 @@ abstract class L10n {
   /// In zh, this message translates to:
   /// **'精简 简洁 历史 工具 传输 流量 远程 compact slim lite'**
   String get searchKwRemoteCompactHistory;
+
+  /// No description provided for @remoteTunnels.
+  ///
+  /// In zh, this message translates to:
+  /// **'隧道'**
+  String get remoteTunnels;
+
+  /// No description provided for @remoteTunnelsEmpty.
+  ///
+  /// In zh, this message translates to:
+  /// **'扫码登录后，这里会列出电脑提供的访问隧道，并显示它们的健康状况。'**
+  String get remoteTunnelsEmpty;
+
+  /// No description provided for @remoteTunnelsCurrentConnection.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前连接：{path}'**
+  String remoteTunnelsCurrentConnection(String path);
+
+  /// No description provided for @remoteTunnelLan.
+  ///
+  /// In zh, this message translates to:
+  /// **'局域网'**
+  String get remoteTunnelLan;
+
+  /// No description provided for @remoteTunnelCloud.
+  ///
+  /// In zh, this message translates to:
+  /// **'云服务器'**
+  String get remoteTunnelCloud;
+
+  /// No description provided for @remoteTunnelZeronews.
+  ///
+  /// In zh, this message translates to:
+  /// **'ZeroNews'**
+  String get remoteTunnelZeronews;
+
+  /// No description provided for @remoteTunnelNatapp.
+  ///
+  /// In zh, this message translates to:
+  /// **'natapp'**
+  String get remoteTunnelNatapp;
+
+  /// No description provided for @remoteTunnelOnline.
+  ///
+  /// In zh, this message translates to:
+  /// **'在线'**
+  String get remoteTunnelOnline;
+
+  /// No description provided for @remoteTunnelOffline.
+  ///
+  /// In zh, this message translates to:
+  /// **'不可用'**
+  String get remoteTunnelOffline;
+
+  /// No description provided for @remoteTunnelChecking.
+  ///
+  /// In zh, this message translates to:
+  /// **'检测中…'**
+  String get remoteTunnelChecking;
+
+  /// No description provided for @remoteTunnelCurrent.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前'**
+  String get remoteTunnelCurrent;
+
+  /// No description provided for @remoteTunnelDetailsTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'隧道详情'**
+  String get remoteTunnelDetailsTitle;
+
+  /// No description provided for @remoteTunnelDetailsKind.
+  ///
+  /// In zh, this message translates to:
+  /// **'类型'**
+  String get remoteTunnelDetailsKind;
+
+  /// No description provided for @remoteTunnelDetailsStatus.
+  ///
+  /// In zh, this message translates to:
+  /// **'状态'**
+  String get remoteTunnelDetailsStatus;
+
+  /// No description provided for @remoteTunnelDetailsLatency.
+  ///
+  /// In zh, this message translates to:
+  /// **'延迟'**
+  String get remoteTunnelDetailsLatency;
+
+  /// No description provided for @remoteTunnelDetailsCurrent.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前连接'**
+  String get remoteTunnelDetailsCurrent;
+
+  /// No description provided for @remoteTunnelDetailsInUse.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在使用'**
+  String get remoteTunnelDetailsInUse;
+
+  /// No description provided for @remoteTunnelDetailsNotInUse.
+  ///
+  /// In zh, this message translates to:
+  /// **'未使用'**
+  String get remoteTunnelDetailsNotInUse;
+
+  /// No description provided for @remoteTunnelDetailsLink.
+  ///
+  /// In zh, this message translates to:
+  /// **'链接'**
+  String get remoteTunnelDetailsLink;
+
+  /// No description provided for @remoteTunnelDetailsNote.
+  ///
+  /// In zh, this message translates to:
+  /// **'说明'**
+  String get remoteTunnelDetailsNote;
+
+  /// No description provided for @remoteTunnelDetailsNoteBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'这是电脑端 DSH Web 的访问入口；原生远程连接会自动选路，不经过这个链接。'**
+  String get remoteTunnelDetailsNoteBody;
+
+  /// No description provided for @remoteHostDeleteAction.
+  ///
+  /// In zh, this message translates to:
+  /// **'删除主机'**
+  String get remoteHostDeleteAction;
+
+  /// No description provided for @remoteHostDeleteTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'删除主机「{name}」？'**
+  String remoteHostDeleteTitle(String name);
+
+  /// No description provided for @remoteHostDeleteBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'将从账号中移除这台主机并吊销它的设备凭据；电脑上的 DSH 和对话不受影响。'**
+  String get remoteHostDeleteBody;
+
+  /// No description provided for @remoteHostDeleted.
+  ///
+  /// In zh, this message translates to:
+  /// **'已删除'**
+  String get remoteHostDeleted;
+
+  /// No description provided for @remoteHostHiddenOnly.
+  ///
+  /// In zh, this message translates to:
+  /// **'已从本机列表隐藏（未能在服务器上吊销）'**
+  String get remoteHostHiddenOnly;
 
   /// No description provided for @remotePairEntry.
   ///

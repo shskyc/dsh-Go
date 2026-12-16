@@ -1,5 +1,7 @@
 package io.github.ccch1mneyyy.dsh_app.pet
 
+import io.github.ccch1mneyyy.dsh_app.feel.hapticOff
+
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.res.Configuration
@@ -253,7 +255,7 @@ internal class PetMenuView(
         }
         if (selection != selected) {
             selection = selected
-            if (selected != null) performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            if (selected != null) hapticOff()
         }
         wake()
     }
@@ -279,7 +281,7 @@ internal class PetMenuView(
     private fun perform(index: Int) {
         val row = rows.getOrNull(index) ?: return onOutside()
         chosen = index
-        performHapticFeedback(if (Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.VIRTUAL_KEY)
+        hapticOff()
         row.action()
     }
 

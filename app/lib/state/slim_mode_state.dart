@@ -15,6 +15,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../companion/companion_residency.dart';
 import '../companion/social/social_models.dart' show companionSocialProvider;
 import 'app_mode_state.dart';
+import 'build_profile.dart';
 
 /// What 精简模式 can put away, in the order it lists them.
 enum SlimFeature {
@@ -42,9 +43,30 @@ class SlimModeState {
   final Set<SlimFeature> hidden;
   final bool loaded;
 
+  /// Not shipped in this build: 伙伴小屋, 桌宠 and 鲸屿 3D 小屋 are gone from
+  /// the app entirely (build_profile.dart), so they read as put away and the
+  /// 精简模式 switches for them are not drawn at all.
+  static const retired = {
+    if (kNoCompanionSide) SlimFeature.companion,
+    if (kNoCompanionSide) SlimFeature.pets,
+    if (kNoCompanionSide) SlimFeature.whaleIsland,
+    if (kNoTavern) SlimFeature.tavern,
+  };
+
+  /// The parts this build can still switch: [SlimFeature.values] without the
+  /// retired ones.
+  static List<SlimFeature> get switchable => [
+    for (final feature in SlimFeature.values)
+      if (!retired.contains(feature)) feature,
+  ];
+
   bool get on => hidden.isNotEmpty;
 
-  bool shows(SlimFeature feature) => !hidden.contains(feature);
+  /// [hidden] plus the retired parts: what the tips and other readers must
+  /// treat as absent in this build.
+  Set<SlimFeature> get hiddenAll => {...hidden, ...retired};
+
+  bool shows(SlimFeature feature) => !retired.contains(feature) && !hidden.contains(feature);
 
   /// 工作 always; 伙伴 and 酒馆 while they show.
   bool showsMode(AppMode mode) => switch (mode) {
@@ -82,12 +104,16 @@ class SlimModeController extends Notifier<SlimModeState> {
     } catch (_) {
       // No preferences backend (tests) or an unreadable store: everything shows.
     }
+    hidden = hidden.difference(SlimModeState.retired);
     // A choice made while reading back wins over the stored value.
     if (ref.mounted && !state.loaded) state = SlimModeState(hidden: hidden, loaded: true);
+    // Her room does not exist in this build: nothing may keep running for it.
+    if (SlimModeState.retired.contains(SlimFeature.companion)) _companionAway();
   }
 
   /// Puts [hidden] away and brings back everything else.
   Future<void> set(Set<SlimFeature> hidden) async {
+    hidden = hidden.difference(SlimModeState.retired);
     final away = hidden.difference(state.hidden);
     state = SlimModeState(hidden: Set.unmodifiable(hidden), loaded: true);
     if (away.contains(SlimFeature.companion)) _companionAway();

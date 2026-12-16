@@ -87,6 +87,8 @@ class HeaderTrailingSlot extends ConsumerWidget {
     final current = ref.watch(_currentAgentsProvider);
     final agents = current?.$2;
     final key = agents == null ? null : HeaderAgentsKey(sessionId: current!.$1, agents: agents);
+    // 编队图标保留（空编队也还在）；只是有真实子代理时优先显示子代理，
+    // 别让空壳团队把子代理数量盖掉。
     final showsKey = agents != null && (agents.hasTeam || agents.children > 0);
     return Row(
       mainAxisSize: MainAxisSize.min,
@@ -178,7 +180,8 @@ class HeaderAgentsKey extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final theme = Theme.of(context);
-    final team = agents.hasTeam ? agents.team : null;
+    // 有队友的编队照常显示；空编队只在没有真实子代理时保留原入口。
+    final team = agents.hasTeam && (agents.hasTeamContent || agents.children == 0) ? agents.team : null;
     final count = team != null ? team.teammates.length : agents.children;
     final running = agents.running > 0;
     final label = team != null
@@ -216,8 +219,10 @@ class HeaderAgentsKey extends StatelessWidget {
       ),
     );
     void open() {
-      if (team != null) {
-        Navigator.of(context).push(TeamPage.route(sessionId: sessionId));
+      // 编队页只要有 Agent Teams 就保留入口（哪怕还是 0 个队友，截图里的
+      // 「在对话里请 AI 组建团队」界面）；没有编队时才打开子代理抽屉。
+      if (agents.hasTeam) {
+        Navigator.of(context).push(TeamPage.route(sessionId: agents.leadId ?? sessionId));
       } else {
         showLineageSheet(context, sessionId: sessionId);
       }

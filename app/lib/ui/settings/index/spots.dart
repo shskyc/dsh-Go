@@ -8,6 +8,7 @@
 // row can import it.
 
 import '../../../l10n/l10n.dart';
+import '../../../state/build_profile.dart';
 
 /// A piece of UI text, resolved in a given language.
 typedef Label = String Function(L10n l10n);
@@ -29,6 +30,10 @@ enum Freq {
 enum SpotCondition {
   /// Only with this phone's engine in use.
   localHost,
+
+  /// Only in builds that have a local engine at all ([kRemoteOnly] builds
+  /// have none, so the 本机引擎 page is not part of them).
+  localEngine,
 
   /// Only while 手机操控 is on.
   phoneControlOn,
@@ -55,7 +60,7 @@ enum SpotCondition {
   communityShown;
 
   String label(L10n l10n) => switch (this) {
-    localHost => l10n.searchNeedsLocal,
+    localHost || localEngine => l10n.searchNeedsLocal,
     phoneControlOn => l10n.searchNeedsPhoneControl,
     nativeUi => l10n.searchNeedsNativeUi,
     engineField => l10n.searchNeedsEngineField,
@@ -298,8 +303,14 @@ abstract final class SettingsIndex {
   static SettingSpot? forField(String ns, List<String> path) =>
       _rows.where((s) => s.field?.matches(ns, path) ?? false).firstOrNull;
 
-  /// Every link id the index answers.
-  static Set<String> get linkIds => {for (final p in _pages) ...p.links, for (final s in _rows) ?s.link};
+  /// Every link id the index answers. A build without a local engine
+  /// ([kRemoteOnly]) answers nothing of the 本机引擎 page's.
+  static Set<String> get linkIds => {
+    for (final p in _pages)
+      if (!(kRemoteOnly && p.id == SettingsPageId.engine)) ...p.links,
+    for (final s in _rows)
+      if (!(kRemoteOnly && s.page == SettingsPageId.engine)) ?s.link,
+  };
 
   /// Whether [spot] is Android's own: it says so, or a page on its way does.
   /// Search leaves these out on HarmonyOS (androidSystemFeaturesProvider).
@@ -615,6 +626,7 @@ final _pages = <SettingsPageMeta>[
     keywords: (l) => l.searchKwEngine,
     freq: Freq.medium,
     links: const ['engine'],
+    condition: SpotCondition.localEngine,
   ),
   SettingsPageMeta(
     SettingsPageId.remote,

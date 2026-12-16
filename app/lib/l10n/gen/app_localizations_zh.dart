@@ -2212,6 +2212,9 @@ class L10nZh extends L10n {
   String get botsNoMemberMessages => '成员之间还没有消息';
 
   @override
+  String get botsMainSession => '主会话';
+
+  @override
   String get botsMessagesIncomplete => '部分成员的消息没能读到 · 重试';
 
   @override
@@ -19409,6 +19412,12 @@ class L10nZh extends L10n {
   String get remoteSelfHostedEmailSignIn => '自建服务器 · 邮箱登录';
 
   @override
+  String get remoteScanLogin => '扫码登录';
+
+  @override
+  String get remoteScanLoginHint => '扫电脑端 Remote 插件的「App 登录」二维码，自动带上服务器地址、邮箱和密码';
+
+  @override
   String get remoteBrowserSignInPending => '在浏览器里完成登录…';
 
   @override
@@ -19984,6 +19993,88 @@ class L10nZh extends L10n {
 
   @override
   String get searchKwRemoteCompactHistory => '精简 简洁 历史 工具 传输 流量 远程 compact slim lite';
+
+  @override
+  String get remoteTunnels => '隧道';
+
+  @override
+  String get remoteTunnelsEmpty => '扫码登录后，这里会列出电脑提供的访问隧道，并显示它们的健康状况。';
+
+  @override
+  String remoteTunnelsCurrentConnection(String path) {
+    return '当前连接：$path';
+  }
+
+  @override
+  String get remoteTunnelLan => '局域网';
+
+  @override
+  String get remoteTunnelCloud => '云服务器';
+
+  @override
+  String get remoteTunnelZeronews => 'ZeroNews';
+
+  @override
+  String get remoteTunnelNatapp => 'natapp';
+
+  @override
+  String get remoteTunnelOnline => '在线';
+
+  @override
+  String get remoteTunnelOffline => '不可用';
+
+  @override
+  String get remoteTunnelChecking => '检测中…';
+
+  @override
+  String get remoteTunnelCurrent => '当前';
+
+  @override
+  String get remoteTunnelDetailsTitle => '隧道详情';
+
+  @override
+  String get remoteTunnelDetailsKind => '类型';
+
+  @override
+  String get remoteTunnelDetailsStatus => '状态';
+
+  @override
+  String get remoteTunnelDetailsLatency => '延迟';
+
+  @override
+  String get remoteTunnelDetailsCurrent => '当前连接';
+
+  @override
+  String get remoteTunnelDetailsInUse => '正在使用';
+
+  @override
+  String get remoteTunnelDetailsNotInUse => '未使用';
+
+  @override
+  String get remoteTunnelDetailsLink => '链接';
+
+  @override
+  String get remoteTunnelDetailsNote => '说明';
+
+  @override
+  String get remoteTunnelDetailsNoteBody => '这是电脑端 DSH Web 的访问入口；原生远程连接会自动选路，不经过这个链接。';
+
+  @override
+  String get remoteHostDeleteAction => '删除主机';
+
+  @override
+  String remoteHostDeleteTitle(String name) {
+    return '删除主机「$name」？';
+  }
+
+  @override
+  String get remoteHostDeleteBody => '将从账号中移除这台主机并吊销它的设备凭据；电脑上的 DSH 和对话不受影响。';
+
+  @override
+  String get remoteHostDeleted => '已删除';
+
+  @override
+  String get remoteHostHiddenOnly => '已从本机列表隐藏（未能在服务器上吊销）';
 
   @override
   String get remotePairEntry => '扫码配对电脑';

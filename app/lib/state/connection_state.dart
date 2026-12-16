@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../l10n/l10n.dart';
 import '../remote/link_status.dart';
 import '../remote/network_watch.dart';
+import '../remote/relay/network_route.dart';
 import '../remote/relay/relay_backend.dart';
 import '../remote/ssh/ssh_link.dart';
 import '../remote/ssh/ssh_transport.dart';
@@ -176,6 +177,11 @@ final localConnectionProvider = AsyncNotifierProvider<LocalConnectionController,
 /// Network changes and app resumes; remote links re-check on each.
 final networkKicksProvider = Provider<Stream<void>>((ref) => networkKicks());
 
+/// Only real interface changes (Wi-Fi ↔ cellular, VPN), not app resumes.
+/// Remote links renegotiate their transport on each so the new network picks
+/// its best path instead of staying on the old one.
+final networkChangesProvider = Provider<Stream<void>>((ref) => networkChanges());
+
 /// Opens SSH connections (dartssh2); tests swap in a fake server.
 final sshTransportFactoryProvider = Provider<SshTransportFactory>((ref) => DartSshTransport.connect);
 
@@ -234,6 +240,10 @@ final hostLinkProvider = Provider.autoDispose.family<HostLink?, HostRef>((ref, h
           return null;
         },
         kicks: ref.read(networkKicksProvider),
+        networkChanges: ref.read(networkChangesProvider),
+        // 只在 Wi-Fi/以太网这类可能直连的网络上尝试升回局域网；蜂窝上不该反复重连。
+        lanAvailable: () async =>
+            await resolveRemoteNetworkRoute() == RemoteNetworkRoute.local,
       );
       _observeRemoteLink(ref, link, host.kind);
       final statuses = link.statuses.listen((status) {

@@ -52,8 +52,10 @@ void main() {
       '100.128.0.1',
       'example.com',
     ]) {
-      test('rejects HTTP for $host but accepts HTTPS', () {
-        expect(() => normalizeServerUrl('http://$host:8080'), throwsArgumentError);
+      test('accepts HTTP and HTTPS for $host', () {
+        final plain = normalizeServerUrl('http://$host:8080');
+        expect(plain.scheme, 'http');
+        expect(plain.port, 8080);
         final secure = normalizeServerUrl('https://$host:8443');
         expect(secure.scheme, 'https');
         expect(secure.port, 8443);

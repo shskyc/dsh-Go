@@ -3,6 +3,7 @@
 // the last tool, and the model's `⏵` narration.
 
 import '../../l10n/l10n.dart';
+import '../../state/build_profile.dart';
 import 'run_info.dart';
 
 // -----------------------------------------------------------------------------
@@ -237,7 +238,8 @@ List<String> get universalTipPhrases => [
   appL10n.activityTipAllFeatures,
   appL10n.activityTipPetDrag,
   appL10n.activityTipCompanionPat,
-  appL10n.activityTipTavern,
+  // 纯远程控制版本没有酒馆/伙伴/宠物 (state/build_profile.dart).
+  if (!kNoTavern) appL10n.activityTipTavern,
   appL10n.activityTipWorkshop,
   appL10n.activityTipSchedules,
 ];

@@ -1381,7 +1381,7 @@ void main() {
             await tester.pump();
             await tester.pump(const Duration(milliseconds: 32));
             expect(await sending, isEmpty);
-            expect(client.calls, ['remove:i-插话一', 'cancel', 'remove:i-排队', 'prompt:steer:插话一', 'prompt:queue:排队']);
+            expect(client.calls, ['cancel', 'remove:i-插话一', 'remove:i-排队', 'prompt:steer:插话一', 'prompt:queue:排队']);
           } finally {
             container.dispose();
           }
@@ -1399,13 +1399,14 @@ void main() {
       );
     });
 
-    test('立即发送: cancel acknowledgement alone cannot start the next turn', () async {
+    test('立即发送 stops first, then resends once idle (no removal before the stop)', () async {
       log('turn/start', {'turn': 1});
       final ids = await waiting(['用中文']);
       final sending = chat().sendNow(bubble('用中文'));
       await waitForChat((next) => next.stopping);
       await container.pump();
-      expect(client.calls, ['remove:i-用中文', 'cancel']);
+      // 先停：此时还不该动 inbox（旧实现先 remove 再用同一个 requestId 重投，会被 DSH 去重吞掉）。
+      expect(client.calls, ['cancel']);
 
       log('turn/end', {
         'turn': 1,
@@ -1416,46 +1417,52 @@ void main() {
       });
       log('turn/start', {'turn': 2});
       await container.pump();
-      expect(client.calls, ['remove:i-用中文', 'cancel'], reason: 'The Host is still busy after the earlier turn ends.');
+      expect(client.calls, ['cancel'], reason: 'The Host is still busy after the earlier turn ends.');
       client.events.add(const SessionStatusEvent('s1', false));
       expect(await sending, isEmpty);
-      expect(client.calls, ['remove:i-用中文', 'cancel', 'prompt:steer:用中文']);
-      expect(client.prompts.last.requestId, ids.single);
+      expect(client.calls, ['cancel', 'remove:i-用中文', 'prompt:steer:用中文']);
+      // DSH 的 hasPromptRequest 永久记住插入过的 rpcId（被 canceled 的也算），
+      // 重新投递必须换新的 requestId，否则会被当成重复请求静默接受。
+      expect(client.prompts.last.requestId, isNot(ids.single));
       expect(state().stopping, isFalse);
     });
 
-    test('立即发送: the bubble stays put while it is out', () async {
+    test('立即发送: the bubble stays put while it is out, under a fresh request id', () async {
       final ids = await waiting(['用中文']);
       client.promptResult = Completer<String>();
       final sending = chat().sendNow(bubble('用中文'));
+      await waitForChat((next) => next.stopping);
+      // The stop lands: idle, then the message is taken out and sent again.
+      client.events.add(const SessionStatusEvent('s1', false));
       await settle();
-      // The removal comes back as a canceled splice, like a withdrawal.
       splice('next-step', removed: 1, canceled: true);
       await settle();
       final out = state().pending.single;
-      expect(out.requestId, ids.single);
+      // DSH 记住了被 canceled 的旧 rpcId，重投必须换新的，否则会被静默当成重复请求。
+      expect(out.requestId, isNot(ids.single));
       expect(out.inboxId, isNull);
       expect(out.mode, SendMode.now);
-      // Back before the inbox says so: still there.
-      client.events.add(const SessionStatusEvent('s1', false));
-      client.promptResult!.complete(ids.single);
+      client.promptResult!.complete(out.requestId);
       expect(await sending, isEmpty);
       await settle();
-      expect(state().pending.single.requestId, ids.single);
-      splice('next-step', inserted: [msg('i2', '用中文', ids.single)]);
+      expect(state().pending.single.requestId, out.requestId);
+      splice('next-step', inserted: [msg('i2', '用中文', out.requestId)]);
       await settle();
       expect(state().pending.single.inboxId, 'i2');
       expect(state().pending.single.slot, InboxSlot.nextStep);
     });
 
-    test('立即发送: already read by the agent, nothing is stopped', () async {
+    test('立即发送: gone from the inbox means the agent took it, nothing is sent again', () async {
       await waiting(['用中文']);
       client.gone.add('i-用中文');
-      expect(await chat().sendNow(bubble('用中文')), isEmpty);
-      expect(client.calls, ['remove:i-用中文']);
+      final sending = chat().sendNow(bubble('用中文'));
+      await waitForChat((next) => next.stopping);
+      client.events.add(const SessionStatusEvent('s1', false));
+      expect(await sending, isEmpty);
+      // 先停再取：取的时候 DSH 说这一项已不在队列（被 agent 读走），于是不重发。
+      expect(client.calls, ['cancel', 'remove:i-用中文']);
       expect(state().stopping, isFalse);
       expect(state().error, isNull);
-      expect(state().pending.single.inboxId, 'i-用中文');
     });
 
     test('立即发送: files go up again, images inline', () async {
@@ -1467,92 +1474,70 @@ void main() {
       await settle();
       client.calls.clear();
       expect(await sendNowAfterStop(bubble('看看这个')), isEmpty);
-      // Taking it out retired the receipt of the first upload.
-      expect(client.calls, ['remove:i1', 'cancel', 'upload:notes.md', 'prompt:steer:看看这个']);
+      // 先停，再取出并重投；取出会让第一次上传的 receipt 失效，所以重新上传。
+      expect(client.calls, ['cancel', 'remove:i1', 'upload:notes.md', 'prompt:steer:看看这个']);
       expect(client.prompts.last.receipts, ['receipt-notes.md']);
       expect(client.prompts.last.images, 1);
-      expect(client.prompts.last.requestId, id);
+      expect(client.prompts.last.requestId, isNot(id));
     });
 
     test('立即发送: the queue behind it goes back after it', () async {
       await waiting(['插话'], ['先排的', '后排的']);
       expect(await sendNowAfterStop(bubble('先排的')), isEmpty);
-      expect(client.calls, ['remove:i-先排的', 'cancel', 'remove:i-后排的', 'prompt:queue:先排的', 'prompt:queue:后排的']);
+      expect(client.calls, ['cancel', 'remove:i-先排的', 'remove:i-后排的', 'prompt:queue:先排的', 'prompt:queue:后排的']);
     });
 
     test('立即发送 on an interjection: the whole queue goes after it', () async {
       await waiting(['插话一', '插话二'], ['排队']);
       expect(await sendNowAfterStop(bubble('插话一')), isEmpty);
-      expect(client.calls, ['remove:i-插话一', 'cancel', 'remove:i-排队', 'prompt:steer:插话一', 'prompt:queue:排队']);
+      expect(client.calls, ['cancel', 'remove:i-插话一', 'remove:i-排队', 'prompt:steer:插话一', 'prompt:queue:排队']);
     });
 
-    test('立即发送: a failed stop keeps a retry card even if the removal event is late', () async {
-      final ids = await waiting(['用中文'], ['后排的']);
+    test('立即发送: a failed stop touches nothing and leaves the message waiting', () async {
+      await waiting(['用中文'], ['后排的']);
       client.cancelError = StateError('raw');
       expect(await chat().sendNow(bubble('用中文')), isEmpty);
-      expect(client.calls, ['remove:i-用中文', 'cancel']);
+      // 先停再取：停不下来就什么都不动，消息仍在 inbox 里，不会丢。
+      expect(client.calls, ['cancel']);
       expect(state().stopping, isFalse);
       expect(state().error, '没能停下，再试一次');
-      splice('next-turn', start: 1, inserted: [msg('new', '另一条', 'new-request')]);
-      await waitForChat((next) => next.pending.any((p) => p.inboxId == 'new'));
-      splice('next-step', removed: 1, canceled: true);
-      await waitForChat((next) => next.pending.every((p) => p.inboxId != 'i-用中文'));
-      final failed = bubble('用中文');
-      expect(failed.failed, isTrue);
-      expect(failed.requestId, ids.first);
+      expect(bubble('用中文').inboxId, 'i-用中文');
       expect(bubble('后排的').inboxId, 'i-后排的');
     });
 
-    test('立即发送: replacing the same Host follow during stop retains the removed message', () async {
-      final ids = await waiting(['用中文']);
+    test('立即发送: replacing the Host follow during the stop leaves the message in its inbox', () async {
+      await waiting(['用中文']);
       final sending = chat().sendNow(bubble('用中文'));
       await waitForChat((next) => next.stopping);
       await container.pump();
-      splice('next-step', removed: 1, canceled: true);
       client.events.add(SessionSyncEvent(SessionFollowEpoch()));
       expect(await sending, isEmpty);
-      expect(client.calls, ['remove:i-用中文', 'cancel']);
+      // 还没到「取出」那一步：仍在 inbox 里的消息不会因为换 follow 而丢失。
+      expect(client.calls, ['cancel']);
       expect(state().controlReady, isFalse);
-      expect(bubble('用中文').failed, isTrue);
-      expect(bubble('用中文').requestId, ids.single);
+      expect(bubble('用中文').failed, isFalse);
     });
 
-    test('立即发送: recovery retains the message after the old card was pruned', () async {
-      final ids = await waiting(['用中文']);
-      client.cancelResult = Completer<void>();
-      final sending = chat().sendNow(bubble('用中文'));
-      await waitForChat((next) => next.stopping);
-      splice('next-step', removed: 1, canceled: true);
-      client.events.add(SessionSyncEvent(SessionFollowEpoch()));
-      await waitForChat((next) => !next.controlReady && next.pending.isEmpty);
-      client.cancelResult!.complete();
-      expect(await sending, isEmpty);
-      expect(client.calls, ['remove:i-用中文', 'cancel']);
-      expect(bubble('用中文').failed, isTrue);
-      expect(bubble('用中文').requestId, ids.single);
-    });
-
-    testWidgets('立即发送: a stop timeout never resends the message', (tester) async {
+    testWidgets('立即发送: a stop timeout never removes or resends the message', (tester) async {
       await inTestClock(tester);
       try {
         final ready = waiting(['用中文']);
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 32));
         await tester.pump(const Duration(milliseconds: 32));
-        final ids = await ready;
+        await ready;
         final sending = chat().sendNow(bubble('用中文'));
         await tester.pump();
-        splice('next-step', removed: 1, canceled: true);
-        await tester.pump(const Duration(milliseconds: 32));
         expect(state().stopping, isTrue);
 
         await tester.pump(const Duration(seconds: 10));
         expect(await sending, isEmpty);
-        expect(client.calls, ['remove:i-用中文', 'cancel']);
+        // 先停再取：停不下来就既不删也不重发，消息仍在 inbox。
+        expect(client.calls, ['cancel']);
         expect(state().stopping, isFalse);
         expect(state().error, '没能停下，再试一次');
-        expect(bubble('用中文').failed, isTrue);
-        expect(bubble('用中文').requestId, ids.single);
+        expect(bubble('用中文').failed, isFalse);
+        expect(bubble('用中文').inboxId, 'i-用中文');
       } finally {
         container.dispose();
       }
@@ -1561,13 +1546,15 @@ void main() {
     test('立即发送: not back in goes to the caller, bubble gone', () async {
       await waiting(['用中文']);
       client.promptError = const DshRemoteException('session/agent-busy', 'busy', {'reason': 'x'});
-      final prompt = bubble('用中文');
+      final lost = await sendNowAfterStop(bubble('用中文'));
+      expect([for (final p in lost) p.text], ['用中文']);
       // What DSH reports for the removal.
       splice('next-step', removed: 1, canceled: true);
-      final lost = await sendNowAfterStop(prompt);
-      expect([for (final p in lost) p.text], ['用中文']);
       await settle();
-      expect(state().pending, isEmpty);
+      // 取出后没投回去：气泡标成失败留在列表里（不静默消失，可编辑重发），
+      // 同时这条也交回调用方，界面负责把文字放回输入框。
+      final failed = state().pending.where((p) => p.text == '用中文').single;
+      expect(failed.failed, isTrue);
       expect(state().error, '发送失败：AI 正忙，稍后再试');
     });
 
@@ -1577,7 +1564,8 @@ void main() {
       expect(await sendNowAfterStop(bubble('用中文')), hasLength(1));
       client.promptError = null;
       await chat().send('用中文');
-      expect(client.prompts.last.requestId, ids.single);
+      // 重投换了新 id，所以「结果未知」的重建也用新 id 重试，不会撞上旧的那条。
+      expect(client.prompts.last.requestId, isNot(ids.single));
     });
 
     testWidgets('plain text from elsewhere can go now; attachments cannot', (tester) async {
@@ -1599,16 +1587,18 @@ void main() {
       client.promptResult = Completer<String>();
       final sending = chat().sendNow(bubble('电脑上发的'));
       await publish();
-      splice('next-turn', removed: 1, canceled: true);
-      await publish();
-      // Ours while it is out: the bubble stays.
-      expect(bubble('电脑上发的').requestId, 'other');
+      // 先停：turn 结束后才轮到「取出 → 重投」。
       client.events.add(const SessionStatusEvent('s1', false));
       await publish();
-      client.promptResult!.complete('other');
+      splice('next-turn', removed: 1, canceled: true);
+      await publish();
+      // Ours while it is out: the bubble stays, under a new id.
+      final out = bubble('电脑上发的').requestId;
+      expect(out, isNot('other'));
+      client.promptResult!.complete(out);
       await sending;
-      expect(client.calls, ['remove:i1', 'cancel', 'prompt:queue:电脑上发的']);
-      expect(client.prompts.last.requestId, 'other');
+      expect(client.calls, ['cancel', 'remove:i1', 'prompt:queue:电脑上发的']);
+      expect(client.prompts.last.requestId, isNot('other'));
       // testWidgets checks pending timers before the outer tearDown runs.
       container.dispose();
     });
@@ -1625,7 +1615,7 @@ void main() {
       final ids = await waiting(['插话一', '插话二'], ['排队一', '排队二']);
       expect(await chat().cancel(), isEmpty);
       expect(client.calls, ['cancel', 'remove:i-排队二', 'prompt:queue:排队二']);
-      expect(client.prompts.last.requestId, ids.last);
+      expect(client.prompts.last.requestId, isNot(ids.last));
     });
 
     test('stop: interjections only, the last one goes back as one', () async {

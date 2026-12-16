@@ -2,6 +2,8 @@
 
 package io.github.ccch1mneyyy.dsh_app.phone.a11y
 
+import io.github.ccch1mneyyy.dsh_app.feel.hapticOff
+
 import android.animation.ValueAnimator
 import android.content.Context
 import android.content.res.ColorStateList
@@ -639,7 +641,7 @@ internal fun RoundKey.holdToStop(stopLabel: () -> CharSequence?, onStop: () -> U
     fun fire() {
         key.hold = 1f
         key.isPressed = false
-        key.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+        key.hapticOff()
         onStop()
         key.postDelayed({ if (hold.state != HoldToStop.State.FILLING) key.hold = 0f }, 600)
     }

@@ -183,13 +183,19 @@ class _TeamView extends ConsumerWidget {
     final l10n = context.l10n;
     final sessions = ref.watch(hostSessionsProvider);
     final members = teamMembers(team, sessions);
+    final subagents = [for (final node in ref.watch(subagentLineageProvider(leadId))) ...node.flattened];
     final leadTitle = sessions[leadId]?.title?.trim();
-    final running = members.where((m) => m.running).length;
+    final running = members.where((m) => m.running).length + subagents.where((s) => s.running).length;
     final done = team.tasks.where((t) => t.status == 'completed').length;
     final colors = DshColors.of(context);
 
     final content = switch (tab) {
-      _TeamTab.members => _MembersTab(members: members, currentId: currentId, onOpen: onOpen),
+      _TeamTab.members => _MembersTab(
+        members: members,
+        subagents: subagents,
+        currentId: currentId,
+        onOpen: onOpen,
+      ),
       _TeamTab.tasks => _TasksTab(tasks: team.tasks),
       _TeamTab.messages => _MessagesTab(leadId: leadId, members: members),
     };
@@ -197,7 +203,7 @@ class _TeamView extends ConsumerWidget {
     return AppPage(
       title: l10n.botsAgentTeam,
       hero: PageHero(
-        leading: _AvatarStack(names: [for (final m in members) m.member.name]),
+        leading: _AvatarStack(names: [for (final m in members) m.member.name, for (final s in subagents) s.label]),
         title: leadTitle == null || leadTitle.isEmpty ? l10n.botsAgentTeam : leadTitle,
         subtitle: Row(
           children: [
@@ -207,7 +213,7 @@ class _TeamView extends ConsumerWidget {
           ],
         ),
         stats: [
-          ('${members.length}', l10n.botsMembers),
+          ('${members.length + subagents.length}', l10n.botsMembers),
           ('${team.tasks.length}', l10n.botsTasks),
           ('$done', l10n.commonCompleted),
         ],
@@ -301,9 +307,15 @@ class _AvatarStack extends StatelessWidget {
 // 成员
 
 class _MembersTab extends ConsumerWidget {
-  const _MembersTab({required this.members, required this.currentId, required this.onOpen});
+  const _MembersTab({
+    required this.members,
+    required this.subagents,
+    required this.currentId,
+    required this.onOpen,
+  });
 
   final List<TeamMemberView> members;
+  final List<SubagentNode> subagents;
   final String currentId;
   final ValueChanged<TeamMember> onOpen;
 
@@ -343,6 +355,25 @@ class _MembersTab extends ConsumerWidget {
                       onTap: current || m.phase != 'active' ? null : () => onOpen(m),
                     );
                   },
+                ),
+              ),
+            for (final (i, node) in subagents.indexed)
+              FadeSlideIn(
+                index: members.length + i,
+                child: AgentRow(
+                  name: node.label,
+                  title: node.label,
+                  subtitle: Text(
+                    [
+                      l10n.botsSubagents,
+                      if (node.title != null && node.title != node.label) node.title!,
+                    ].join(' · '),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  tone: agentTone(node.state),
+                  stateLabel: node.state.label,
+                  onTap: node.openable ? () => selectSubagent(ref, node.address) : null,
                 ),
               ),
           ],
@@ -591,7 +622,21 @@ class _MessagesTab extends ConsumerWidget {
         padding: EdgeInsets.fromLTRB(32, 24, 32, 24),
       );
     }
-    final names = {for (final m in members) m.member.id: m.member.name};
+    String compact(String name) {
+      final at = name.lastIndexOf('：');
+      final ascii = name.lastIndexOf(':');
+      final cut = at > ascii ? at : ascii;
+      if (cut < 0) return name;
+      final rest = name.substring(cut + 1).trim();
+      return rest.isEmpty ? name : rest;
+    }
+
+    final names = {for (final m in members) m.member.id: compact(m.member.name)};
+    names[leadId] = l10n.botsMainSession;
+    final subagents = [for (final node in ref.watch(subagentLineageProvider(leadId))) ...node.flattened];
+    for (final node in subagents) {
+      names[node.id] = compact(node.label);
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -611,7 +656,14 @@ class _MessagesTab extends ConsumerWidget {
                 index: i,
                 child: _MessageRow(
                   message: message,
-                  from: message.senderName ?? names[message.senderId] ?? l10n.botsMembers,
+                  from:
+                      names[message.senderId] ??
+                      (message.senderName == 'lead'
+                          ? l10n.botsMainSession
+                          : message.senderName == null
+                          ? null
+                          : compact(message.senderName!)) ??
+                      l10n.botsMembers,
                   to: names[message.recipientId] ?? l10n.botsMembers,
                 ),
               ),
@@ -638,52 +690,43 @@ class _MessageRow extends StatelessWidget {
       onTap: () => _showMessage(context, from, to, message),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: ListPageRow.horizontal, vertical: 12),
-        child: Row(
+        child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            SizedBox(
-              width: ListPageRow.glyphSlot,
-              child: Center(child: AgentAvatar(from, size: 32)),
-            ),
-            const SizedBox(width: ListPageRow.gap),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Flexible(
-                        child: Text.rich(
-                          TextSpan(
-                            children: [
-                              TextSpan(text: from),
-                              TextSpan(
-                                text: '  →  ',
-                                style: TextStyle(color: colors.textTertiary),
-                              ),
-                              TextSpan(text: to),
-                            ],
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.titleSmall?.copyWith(fontSize: 14),
+            Row(
+              children: [
+                AgentAvatar(from, size: 28),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text.rich(
+                    TextSpan(
+                      children: [
+                        TextSpan(text: from),
+                        TextSpan(
+                          text: '  →  ',
+                          style: TextStyle(color: colors.textTertiary),
                         ),
-                      ),
-                      const SizedBox(width: 8),
-                      Text(
-                        _clock(message.time),
-                        style: AppType.tabular(theme.textTheme.bodySmall!.copyWith(color: colors.textTertiary)),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    message.text,
-                    maxLines: 4,
+                        TextSpan(text: to),
+                      ],
+                    ),
+                    maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.bodyMedium?.copyWith(height: 1.5),
+                    style: theme.textTheme.titleSmall?.copyWith(fontSize: 14),
                   ),
-                ],
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  _clock(message.time),
+                  style: AppType.tabular(theme.textTheme.bodySmall!.copyWith(color: colors.textTertiary)),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Padding(
+              padding: const EdgeInsets.only(left: 36),
+              child: Text(
+                message.text,
+                style: theme.textTheme.bodyMedium?.copyWith(height: 1.55),
               ),
             ),
           ],

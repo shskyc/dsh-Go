@@ -5,13 +5,25 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'build_profile.dart';
 import 'drawer_destination.dart';
 
 class QuickPanelPrefs {
   const QuickPanelPrefs({this.swipe = true, this.items = defaultItems});
 
   /// What an install that never chose anything lists.
-  static const defaultItems = [DrawerDestination.plugins, DrawerDestination.engine, DrawerDestination.settings];
+  static const defaultItems = [
+    DrawerDestination.plugins,
+    // 纯远程控制版本没有本机引擎页 (state/build_profile.dart).
+    if (!kRemoteOnly) DrawerDestination.engine,
+    DrawerDestination.settings,
+  ];
+
+  /// [items] without the destinations this build doesn't have.
+  static List<DrawerDestination> forBuild(Iterable<DrawerDestination> items) => [
+    for (final destination in items)
+      if (!(kRemoteOnly && destination == DrawerDestination.engine)) destination,
+  ];
 
   /// A left swipe over the chat opens the panel.
   final bool swipe;
@@ -48,7 +60,7 @@ class QuickPanelController extends Notifier<QuickPanelPrefs> {
         // An id no destination answers to (one that was removed) is dropped.
         items: stored == null
             ? QuickPanelPrefs.defaultItems
-            : {for (final id in stored) ?DrawerDestination.values.asNameMap()[id]}.toList(),
+            : QuickPanelPrefs.forBuild({for (final id in stored) ?DrawerDestination.values.asNameMap()[id]}),
       );
     } catch (_) {
       // No preferences backend: the defaults, for this run.
